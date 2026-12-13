@@ -1,0 +1,858 @@
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { resolveReaderSettings } from '../../shared/readerMode';
+import {
+  DEFAULT_READER_PREFERENCES,
+  type ChapterPage,
+  type ChapterSummary,
+  type FitMode,
+  type ReaderPreferences,
+  type ReadingDirection,
+  type ReadingMode,
+  type SeriesDetail,
+} from '../../shared/types';
+import { apiClient, type ApiClient } from '../api/client';
+import { ModalDialog } from '../components/ModalDialog';
+import { useScrollEnd } from '../hooks/useScrollEnd';
+import { type ThemePreference, useTheme } from '../hooks/useTheme';
+import '../styles/reader.css';
+
+export interface ReaderPageProps {
+  client?: ApiClient;
+}
+
+const READING_MODE_OPTIONS: readonly { value: ReadingMode; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'long-strip', label: 'Long Strip' },
+  { value: 'single-page', label: 'Single Page' },
+  { value: 'double-page', label: 'Double Page' },
+];
+
+const DIRECTION_OPTIONS: readonly { value: ReadingDirection; label: string }[] =
+  [
+    { value: 'auto', label: 'Auto' },
+    { value: 'rtl', label: 'RTL' },
+    { value: 'ltr', label: 'LTR' },
+  ];
+
+const FIT_MODE_OPTIONS: readonly { value: FitMode; label: string }[] = [
+  { value: 'width', label: 'Fit Width' },
+  { value: 'height', label: 'Fit Height' },
+  { value: 'original', label: 'Original' },
+];
+
+const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+
+function formatChapterLabel(
+  chapter: Pick<ChapterSummary, 'chapterNumber'>,
+): string {
+  return chapter.chapterNumber !== null
+    ? `Ch. ${chapter.chapterNumber}`
+    : 'Oneshot';
+}
+
+function withRetryParam(url: string, retryCount: number): string {
+  if (retryCount <= 0) {
+    return url;
+  }
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}retry=${retryCount}`;
+}
+
+function supportsScrollDrivenTimeline(): boolean {
+  return (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('animation-timeline', 'scroll()')
+  );
+}
+
+export function ReaderPage({ client = apiClient }: ReaderPageProps) {
+  const { sourceId, seriesId, chapterId } = useParams<{
+    sourceId: string;
+    seriesId: string;
+    chapterId: string;
+  }>();
+  const navigate = useNavigate();
+  const { theme, setTheme } = useTheme();
+
+  const [series, setSeries] = useState<SeriesDetail | null>(null);
+  const [chapters, setChapters] = useState<ChapterSummary[]>([]);
+  const [readChapterIds, setReadChapterIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [prefs, setPrefs] = useState<ReaderPreferences>(
+    DEFAULT_READER_PREFERENCES,
+  );
+  const [pages, setPages] = useState<ChapterPage[]>([]);
+  const [pagesLoading, setPagesLoading] = useState(true);
+  const [pagesError, setPagesError] = useState<string | null>(null);
+
+  const [failedPanels, setFailedPanels] = useState<Record<number, boolean>>({});
+  const [retryCounts, setRetryCounts] = useState<Record<number, number>>({});
+  const [currentPageIndex, setCurrentPageIndex] = useState(0);
+
+  const [toolbarVisible, setToolbarVisible] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chaptersOpen, setChaptersOpen] = useState(false);
+
+  const markedReadRef = useRef(false);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+
+  // Load series metadata, chapters, preferences, and read chapters
+  useEffect(() => {
+    if (!sourceId || !seriesId) return;
+    let cancelled = false;
+
+    Promise.all([
+      client.getSeries(sourceId, seriesId),
+      client.getPreferences(),
+      client.listReadChapters(sourceId, seriesId).catch(() => []),
+    ])
+      .then(async ([loadedSeries, loadedPrefs, loadedRead]) => {
+        if (cancelled) return;
+        setSeries(loadedSeries);
+        setPrefs(loadedPrefs);
+        setReadChapterIds(new Set(loadedRead.map((item) => item.chapterId)));
+
+        try {
+          const chaptersResult = await client.getChapters(sourceId, seriesId, {
+            lang: loadedPrefs.preferredLanguage,
+            order: 'asc',
+            limit: 500,
+          });
+          if (!cancelled) {
+            setChapters(chaptersResult.chapters);
+          }
+        } catch {
+          // Non-fatal: reader can still display pages without full chapter list
+        }
+      })
+      .catch(() => {
+        // Non-fatal: pages effect handles page loading state
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [client, sourceId, seriesId]);
+
+  // Load chapter pages with AbortController to prevent stale chapter flashes
+  useEffect(() => {
+    if (!sourceId || !seriesId || !chapterId) return;
+
+    const controller = new AbortController();
+    markedReadRef.current = false;
+    setPages([]);
+    setFailedPanels({});
+    setRetryCounts({});
+    setCurrentPageIndex(0);
+    setPagesLoading(true);
+    setPagesError(null);
+
+    client
+      .getChapterPages(sourceId, chapterId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setPages(result.pages);
+        setPagesLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setPagesError(
+          err instanceof Error ? err.message : 'Failed to load chapter pages.',
+        );
+        setPagesLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [client, sourceId, seriesId, chapterId]);
+
+  const resolvedSettings = useMemo(
+    () => resolveReaderSettings(prefs, series?.contentType ?? 'unknown'),
+    [prefs, series?.contentType],
+  );
+
+  const isLongStrip = resolvedSettings.readingMode === 'long-strip';
+  const isDoublePage = resolvedSettings.readingMode === 'double-page';
+  const isRtl = resolvedSettings.direction === 'rtl';
+  const pageStep = isDoublePage ? 2 : 1;
+
+  const currentChapterIndex = useMemo(
+    () => chapters.findIndex((ch) => ch.id === chapterId),
+    [chapters, chapterId],
+  );
+  const currentChapter =
+    currentChapterIndex >= 0 ? chapters[currentChapterIndex] : null;
+  const prevChapter =
+    currentChapterIndex > 0 ? chapters[currentChapterIndex - 1] : null;
+  const nextChapter =
+    currentChapterIndex >= 0 && currentChapterIndex < chapters.length - 1
+      ? chapters[currentChapterIndex + 1]
+      : null;
+
+  const persistProgress = useCallback(
+    (pageIndex: number, scrollRatio: number) => {
+      if (!sourceId || !seriesId || !chapterId) return;
+      void client
+        .saveProgress(sourceId, seriesId, {
+          seriesTitle: series?.title ?? '',
+          coverUrl: series?.coverUrl ?? null,
+          contentType: series?.contentType ?? 'unknown',
+          chapterId,
+          chapterNumber: currentChapter?.chapterNumber ?? null,
+          pageIndex,
+          scrollRatio,
+        })
+        .catch(() => {
+          // Best-effort persistence
+        });
+    },
+    [
+      client,
+      sourceId,
+      seriesId,
+      chapterId,
+      series?.title,
+      series?.coverUrl,
+      series?.contentType,
+      currentChapter?.chapterNumber,
+    ],
+  );
+
+  const markCurrentChapterRead = useCallback(() => {
+    if (!sourceId || !seriesId || !chapterId || markedReadRef.current) {
+      return;
+    }
+    markedReadRef.current = true;
+    setReadChapterIds((prev) => {
+      const next = new Set(prev);
+      next.add(chapterId);
+      return next;
+    });
+    void client.markChapterRead(sourceId, seriesId, chapterId).catch(() => {
+      markedReadRef.current = false;
+    });
+  }, [client, sourceId, seriesId, chapterId]);
+
+  // Long-strip scrollend progress persistence
+  const handleLongStripScrollEnd = useCallback(() => {
+    if (!isLongStrip || pages.length === 0) return;
+
+    const maxScroll =
+      document.documentElement.scrollHeight - window.innerHeight;
+    const rawRatio = maxScroll > 0 ? window.scrollY / maxScroll : 1;
+    const scrollRatio = Math.min(1, Math.max(0, rawRatio));
+    const estimatedPageIndex = Math.min(
+      pages.length - 1,
+      Math.max(0, Math.floor(scrollRatio * pages.length)),
+    );
+
+    persistProgress(estimatedPageIndex, scrollRatio);
+
+    if (scrollRatio >= 0.9) {
+      markCurrentChapterRead();
+    }
+  }, [isLongStrip, pages.length, persistProgress, markCurrentChapterRead]);
+
+  useScrollEnd(
+    isLongStrip ? window : null,
+    handleLongStripScrollEnd,
+  );
+
+  // JS scroll fallback for progress bar ONLY when CSS scroll-driven animations are unsupported
+  useEffect(() => {
+    if (!isLongStrip || supportsScrollDrivenTimeline()) {
+      return;
+    }
+
+    const updateProgressBar = () => {
+      const bar = progressBarRef.current;
+      if (!bar) return;
+      const maxScroll =
+        document.documentElement.scrollHeight - window.innerHeight;
+      const ratio =
+        maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+      bar.style.transform = `scaleX(${ratio})`;
+    };
+
+    updateProgressBar();
+    window.addEventListener('scroll', updateProgressBar, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateProgressBar);
+    };
+  }, [isLongStrip, pages.length]);
+
+  // Paged mode navigation helpers
+  const goNextPage = useCallback(() => {
+    setCurrentPageIndex((prev) => {
+      if (pages.length === 0) return 0;
+      const next = prev + pageStep;
+      return next < pages.length ? next : Math.max(0, pages.length - 1);
+    });
+  }, [pages.length, pageStep]);
+
+  const goPrevPage = useCallback(() => {
+    setCurrentPageIndex((prev) => Math.max(0, prev - pageStep));
+  }, [pageStep]);
+
+  // Persist progress & auto-mark read in paged mode
+  useEffect(() => {
+    if (isLongStrip || pages.length === 0) return;
+
+    const isLastSpread = currentPageIndex + pageStep >= pages.length;
+    const scrollRatio =
+      pages.length > 1
+        ? Math.min(1, currentPageIndex / (pages.length - 1))
+        : 1;
+
+    if (currentPageIndex > 0 || isLastSpread) {
+      persistProgress(currentPageIndex, scrollRatio);
+    }
+
+    if (isLastSpread) {
+      markCurrentChapterRead();
+    }
+  }, [
+    isLongStrip,
+    pages.length,
+    currentPageIndex,
+    pageStep,
+    persistProgress,
+    markCurrentChapterRead,
+  ]);
+
+  // Keyboard navigation in paged mode
+  useEffect(() => {
+    if (isLongStrip || settingsOpen || chaptersOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (isRtl) {
+          goNextPage();
+        } else {
+          goPrevPage();
+        }
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        if (isRtl) {
+          goPrevPage();
+        } else {
+          goNextPage();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isLongStrip, isRtl, settingsOpen, chaptersOpen, goNextPage, goPrevPage]);
+
+  const handlePanelError = useCallback((pageIndex: number) => {
+    setFailedPanels((prev) => ({ ...prev, [pageIndex]: true }));
+  }, []);
+
+  const handlePanelRetry = useCallback((pageIndex: number) => {
+    setRetryCounts((prev) => ({
+      ...prev,
+      [pageIndex]: (prev[pageIndex] ?? 0) + 1,
+    }));
+    setFailedPanels((prev) => ({ ...prev, [pageIndex]: false }));
+  }, []);
+
+  const handleUpdatePrefs = useCallback(
+    async (partial: Partial<ReaderPreferences>) => {
+      setPrefs((prev) => ({ ...prev, ...partial }));
+      try {
+        const saved = await client.updatePreferences(partial);
+        setPrefs(saved);
+      } catch {
+        // Keep optimistic UI update on transient failure
+      }
+    },
+    [client],
+  );
+
+  const visiblePagedPages = useMemo(() => {
+    if (isLongStrip || pages.length === 0) return [];
+    return pages.slice(currentPageIndex, currentPageIndex + pageStep);
+  }, [isLongStrip, pages, currentPageIndex, pageStep]);
+
+  const pagedProgressRatio =
+    !isLongStrip && pages.length > 0
+      ? Math.min(1, (currentPageIndex + visiblePagedPages.length) / pages.length)
+      : 0;
+
+  const pageCounterText = useMemo(() => {
+    if (pages.length === 0) return '';
+    if (isLongStrip) {
+      return `${pages.length} pages`;
+    }
+    if (isDoublePage && visiblePagedPages.length > 1) {
+      return `${currentPageIndex + 1}–${currentPageIndex + visiblePagedPages.length} / ${pages.length}`;
+    }
+    return `${currentPageIndex + 1} / ${pages.length}`;
+  }, [
+    pages.length,
+    isLongStrip,
+    isDoublePage,
+    visiblePagedPages.length,
+    currentPageIndex,
+  ]);
+
+  const readerStyle = useMemo(
+    () =>
+      ({
+        '--reader-max-width': `${prefs.maxWidthPx}px`,
+      }) as CSSProperties,
+    [prefs.maxWidthPx],
+  );
+
+  const seriesHref =
+    sourceId && seriesId
+      ? `/series/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}`
+      : '/';
+
+  const canGoPrevPage = currentPageIndex > 0;
+  const canGoNextPage = currentPageIndex + pageStep < pages.length;
+
+  return (
+    <div className="reader-page" style={readerStyle}>
+      <div
+        ref={progressBarRef}
+        className={
+          isLongStrip
+            ? 'reader-progress-bar'
+            : 'reader-progress-bar reader-progress-bar--paged'
+        }
+        style={
+          !isLongStrip
+            ? { transform: `scaleX(${pagedProgressRatio})` }
+            : undefined
+        }
+        aria-hidden="true"
+      />
+
+      <header
+        className={
+          toolbarVisible
+            ? 'reader-toolbar'
+            : 'reader-toolbar reader-toolbar--hidden'
+        }
+      >
+        <div className="reader-toolbar__left">
+          <Link to={seriesHref} className="btn btn-ghost">
+            ← Series
+          </Link>
+          <div className="reader-toolbar__meta">
+            <span className="reader-toolbar__title">
+              {series?.title ?? 'Reader'}
+            </span>
+            {currentChapter && (
+              <span className="reader-toolbar__chapter">
+                {formatChapterLabel(currentChapter)}
+                {currentChapter.title ? ` — ${currentChapter.title}` : ''}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="reader-toolbar__right">
+          {pageCounterText && (
+            <span className="reader-toolbar__counter tabular-nums">
+              {pageCounterText}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setChaptersOpen(true)}
+          >
+            Chapters
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setSettingsOpen(true)}
+          >
+            Settings
+          </button>
+        </div>
+      </header>
+
+      <div
+        className="reader-stage"
+        onClick={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.closest('button, a, dialog')) {
+            return;
+          }
+          setToolbarVisible((prev) => !prev);
+        }}
+      >
+        {pagesLoading ? (
+          <div className="reader-status" role="status">
+            Loading chapter pages…
+          </div>
+        ) : pagesError ? (
+          <div className="reader-status" role="alert">
+            <p>{pagesError}</p>
+            <Link to={seriesHref} className="btn">
+              Back to Series
+            </Link>
+          </div>
+        ) : pages.length === 0 ? (
+          <div className="reader-status">
+            <p>No pages available for this chapter.</p>
+          </div>
+        ) : isLongStrip ? (
+          <div
+            className={`reader-long-strip reader-long-strip--fit-${prefs.fitMode}`}
+          >
+            {pages.map((page, index) => {
+              const isDeferred = index >= 2;
+              const isFailed = Boolean(failedPanels[page.index]);
+              const retryCount = retryCounts[page.index] ?? 0;
+              const src = withRetryParam(page.imageUrl, retryCount);
+
+              return (
+                <div
+                  key={`${chapterId}-${page.index}`}
+                  className={
+                    isDeferred
+                      ? 'reader-panel reader-panel--deferred'
+                      : 'reader-panel'
+                  }
+                >
+                  {isFailed ? (
+                    <div className="reader-panel-error">
+                      <p className="reader-panel-error__text">
+                        Failed to load page {index + 1}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => handlePanelRetry(page.index)}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : isDeferred ? (
+                    <img
+                      className="reader-panel__img"
+                      src={src}
+                      alt={`Page ${index + 1}`}
+                      loading="lazy"
+                      decoding="async"
+                      onError={() => handlePanelError(page.index)}
+                    />
+                  ) : (
+                    <img
+                      className="reader-panel__img"
+                      src={src}
+                      alt={`Page ${index + 1}`}
+                      fetchPriority="high"
+                      decoding="async"
+                      onError={() => handlePanelError(page.index)}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            className={`reader-paged reader-paged--fit-${prefs.fitMode}${
+              isDoublePage ? ' reader-paged--double' : ''
+            }`}
+          >
+            <div
+              className={`reader-paged__spread${
+                isRtl ? ' reader-paged__spread--rtl' : ''
+              }`}
+            >
+              {visiblePagedPages.map((page, offset) => {
+                const pageNumber = currentPageIndex + offset + 1;
+                const isFailed = Boolean(failedPanels[page.index]);
+                const retryCount = retryCounts[page.index] ?? 0;
+                const src = withRetryParam(page.imageUrl, retryCount);
+
+                return (
+                  <div
+                    key={`${chapterId}-${page.index}`}
+                    className="reader-paged__page"
+                  >
+                    {isFailed ? (
+                      <div className="reader-panel-error">
+                        <p className="reader-panel-error__text">
+                          Failed to load page {pageNumber}
+                        </p>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => handlePanelRetry(page.index)}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : (
+                      <img
+                        className="reader-paged__img"
+                        src={src}
+                        alt={`Page ${pageNumber}`}
+                        fetchPriority="high"
+                        decoding="async"
+                        onError={() => handlePanelError(page.index)}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="reader-paged__controls">
+              <button
+                type="button"
+                className="btn"
+                disabled={!canGoPrevPage}
+                onClick={goPrevPage}
+              >
+                Previous Page
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={!canGoNextPage}
+                onClick={goNextPage}
+              >
+                Next Page
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <footer className="reader-footer">
+        {prevChapter && sourceId && seriesId ? (
+          <Link
+            to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(prevChapter.id)}`}
+            className="btn"
+          >
+            ← Previous Chapter
+          </Link>
+        ) : (
+          <button type="button" className="btn" disabled>
+            ← Previous Chapter
+          </button>
+        )}
+
+        <Link to={seriesHref} className="btn btn-ghost">
+          Back to Series
+        </Link>
+
+        {nextChapter && sourceId && seriesId ? (
+          <Link
+            to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(nextChapter.id)}`}
+            className="btn btn-primary"
+          >
+            Next Chapter →
+          </Link>
+        ) : (
+          <button type="button" className="btn btn-primary" disabled>
+            Next Chapter →
+          </button>
+        )}
+      </footer>
+
+      <ModalDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Reader Settings"
+      >
+        <div className="settings-stack">
+          <fieldset className="settings-group">
+            <legend className="settings-group__legend">Reading Mode</legend>
+            <div className="filter-pills" role="group" aria-label="Reading Mode">
+              {READING_MODE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="pill"
+                  aria-pressed={prefs.readingMode === option.value}
+                  onClick={() =>
+                    void handleUpdatePrefs({ readingMode: option.value })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="settings-group">
+            <legend className="settings-group__legend">Direction</legend>
+            <div className="filter-pills" role="group" aria-label="Direction">
+              {DIRECTION_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="pill"
+                  aria-pressed={prefs.direction === option.value}
+                  onClick={() =>
+                    void handleUpdatePrefs({ direction: option.value })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="settings-group">
+            <legend className="settings-group__legend">Fit Mode</legend>
+            <div className="filter-pills" role="group" aria-label="Fit Mode">
+              {FIT_MODE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="pill"
+                  aria-pressed={prefs.fitMode === option.value}
+                  onClick={() =>
+                    void handleUpdatePrefs({ fitMode: option.value })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="settings-group">
+            <label
+              htmlFor="reader-max-width"
+              className="settings-group__legend"
+            >
+              Max Width
+            </label>
+            <div className="reader-settings-range">
+              <input
+                id="reader-max-width"
+                type="range"
+                min={500}
+                max={1400}
+                step={50}
+                value={prefs.maxWidthPx}
+                onChange={(event) =>
+                  void handleUpdatePrefs({
+                    maxWidthPx: Number(event.target.value),
+                  })
+                }
+              />
+              <span className="reader-settings-range__value tabular-nums">
+                {prefs.maxWidthPx}px
+              </span>
+            </div>
+          </div>
+
+          <fieldset className="settings-group">
+            <legend className="settings-group__legend">Theme</legend>
+            <div className="filter-pills" role="group" aria-label="Theme">
+              {THEME_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="pill"
+                  aria-pressed={theme === option.value}
+                  onClick={() => setTheme(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={chaptersOpen}
+        onClose={() => setChaptersOpen(false)}
+        title="Chapters"
+      >
+        {chapters.length === 0 ? (
+          <p className="reader-panel-error__text">No chapters loaded.</p>
+        ) : (
+          <ul className="reader-chapter-list">
+            {chapters.map((chapter) => {
+              const isCurrent = chapter.id === chapterId;
+              const isRead = readChapterIds.has(chapter.id);
+              return (
+                <li key={chapter.id}>
+                  <button
+                    type="button"
+                    className={`reader-chapter-list__item${
+                      isCurrent ? ' reader-chapter-list__item--current' : ''
+                    }${isRead ? ' reader-chapter-list__item--read' : ''}`}
+                    aria-current={isCurrent ? 'page' : undefined}
+                    onClick={() => {
+                      setChaptersOpen(false);
+                      if (sourceId && seriesId) {
+                        navigate(
+                          `/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(chapter.id)}`,
+                        );
+                      }
+                    }}
+                  >
+                    <span className="reader-chapter-list__meta">
+                      <span className="reader-chapter-list__label">
+                        {formatChapterLabel(chapter)}
+                      </span>
+                      {chapter.title && (
+                        <span className="reader-chapter-list__title">
+                          {chapter.title}
+                        </span>
+                      )}
+                    </span>
+                    <span className="reader-chapter-list__badges">
+                      {isCurrent && <span className="badge">Current</span>}
+                      {isRead && <span className="badge">Read</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ModalDialog>
+    </div>
+  );
+}

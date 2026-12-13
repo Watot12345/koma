@@ -69,7 +69,11 @@ export interface ApiClient {
     seriesId: string,
     params?: GetChaptersParams,
   ): Promise<ChaptersResult>;
-  getChapterPages(sourceId: string, chapterId: string): Promise<ChapterPages>;
+  getChapterPages(
+    sourceId: string,
+    chapterId: string,
+    signal?: AbortSignal,
+  ): Promise<ChapterPages>;
 
   listLibrary(status?: LibraryStatus): Promise<LibraryEntry[]>;
   addToLibrary(input: UpsertLibraryInput): Promise<LibraryEntry>;
@@ -222,9 +226,10 @@ export function createApiClient(
       return request<ChaptersResult>(url);
     },
 
-    async getChapterPages(sourceId, chapterId) {
+    async getChapterPages(sourceId, chapterId, signal) {
       return request<ChapterPages>(
         `/api/sources/${encodeURIComponent(sourceId)}/chapters/${encodeURIComponent(chapterId)}/pages`,
+        signal ? { signal } : undefined,
       );
     },
 
