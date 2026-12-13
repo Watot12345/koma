@@ -11,6 +11,7 @@ import { ModalDialog } from './components/ModalDialog';
 import { type ThemePreference, useTheme } from './hooks/useTheme';
 import { BrowsePage } from './pages/BrowsePage';
 import { LibraryPage } from './pages/LibraryPage';
+import { SeriesDetailPage } from './pages/SeriesDetailPage';
 
 export interface AppProps {
   client?: ApiClient;
@@ -185,7 +186,7 @@ export function App({ client = apiClient }: AppProps) {
           <Route path="/browse" element={<BrowsePage client={client} />} />
           <Route
             path="/series/:sourceId/:seriesId"
-            element={<PlaceholderRoute title="Series Details" />}
+            element={<SeriesDetailPage client={client} />}
           />
           <Route
             path="/read/:sourceId/:seriesId/:chapterId"
