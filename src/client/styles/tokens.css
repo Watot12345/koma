@@ -1,0 +1,207 @@
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Raw light/dark palette values */
+  --raw-canvas-light: #faf9f6;
+  --raw-canvas-dark: #0e0f13;
+  --raw-surface-light: #ffffff;
+  --raw-surface-dark: #161820;
+  --raw-elevated-light: #f3f2ee;
+  --raw-elevated-dark: #1e212b;
+  --raw-hover-light: #ebe9e3;
+  --raw-hover-dark: #252836;
+
+  --raw-text-primary-light: #14151a;
+  --raw-text-primary-dark: #f3f4f6;
+  --raw-text-muted-light: #52525b;
+  --raw-text-muted-dark: #9ca3af;
+
+  --raw-accent-light: #dc2626;
+  --raw-accent-dark: #ef4444;
+  --raw-accent-strong-light: #b91c1c;
+  --raw-accent-strong-dark: #dc2626;
+
+  --raw-manhwa-light: #0f766e;
+  --raw-manhwa-dark: #2dd4bf;
+  --raw-manga-light: #4338ca;
+  --raw-manga-dark: #fbbf24;
+  --raw-manhua-light: #b45309;
+  --raw-manhua-dark: #fb923c;
+
+  --raw-border-subtle-light: #e4e2dc;
+  --raw-border-subtle-dark: #262936;
+  --raw-border-strong-light: #71717a;
+  --raw-border-strong-dark: #6b7280;
+
+  /* Adaptive semantic color tokens */
+  --bg-canvas: light-dark(var(--raw-canvas-light), var(--raw-canvas-dark));
+  --bg-surface: light-dark(var(--raw-surface-light), var(--raw-surface-dark));
+  --bg-elevated: light-dark(var(--raw-elevated-light), var(--raw-elevated-dark));
+  --bg-hover: light-dark(var(--raw-hover-light), var(--raw-hover-dark));
+
+  --text-primary: light-dark(var(--raw-text-primary-light), var(--raw-text-primary-dark));
+  --text-muted: light-dark(var(--raw-text-muted-light), var(--raw-text-muted-dark));
+
+  --accent-brand: light-dark(var(--raw-accent-light), var(--raw-accent-dark));
+  --accent-brand-strong: light-dark(var(--raw-accent-strong-light), var(--raw-accent-strong-dark));
+  --accent-brand-fg: #ffffff;
+  --accent-brand-tint: light-dark(
+    color-mix(in oklab, var(--raw-accent-light) 12%, transparent),
+    color-mix(in oklab, var(--raw-accent-dark) 18%, transparent)
+  );
+
+  --badge-manhwa: light-dark(var(--raw-manhwa-light), var(--raw-manhwa-dark));
+  --badge-manhwa-bg: light-dark(
+    color-mix(in oklab, var(--raw-manhwa-light) 12%, transparent),
+    color-mix(in oklab, var(--raw-manhwa-dark) 16%, transparent)
+  );
+  --badge-manga: light-dark(var(--raw-manga-light), var(--raw-manga-dark));
+  --badge-manga-bg: light-dark(
+    color-mix(in oklab, var(--raw-manga-light) 12%, transparent),
+    color-mix(in oklab, var(--raw-manga-dark) 16%, transparent)
+  );
+  --badge-manhua: light-dark(var(--raw-manhua-light), var(--raw-manhua-dark));
+  --badge-manhua-bg: light-dark(
+    color-mix(in oklab, var(--raw-manhua-light) 12%, transparent),
+    color-mix(in oklab, var(--raw-manhua-dark) 16%, transparent)
+  );
+  --badge-unknown: var(--text-muted);
+  --badge-unknown-bg: light-dark(
+    color-mix(in oklab, var(--raw-text-muted-light) 12%, transparent),
+    color-mix(in oklab, var(--raw-text-muted-dark) 16%, transparent)
+  );
+
+  --border-subtle: light-dark(var(--raw-border-subtle-light), var(--raw-border-subtle-dark));
+  --border-strong: light-dark(var(--raw-border-strong-light), var(--raw-border-strong-dark));
+  --focus-ring: light-dark(#dc2626, #f87171);
+
+  --danger: light-dark(#b91c1c, #f87171);
+  --danger-bg: light-dark(
+    color-mix(in oklab, #dc2626 10%, transparent),
+    color-mix(in oklab, #ef4444 16%, transparent)
+  );
+  --success: light-dark(#15803d, #4ade80);
+  --warning: light-dark(#b45309, #fbbf24);
+
+  --scrollbar-track: light-dark(#f1efe9, #13151c);
+  --scrollbar-thumb: light-dark(#71717a, #6b7280);
+
+  accent-color: var(--accent-brand);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+
+  /* Typography */
+  --font-sans: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+
+  /* Spacing & Layout */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-full: 9999px;
+
+  --container-max: 78rem;
+  --header-height: 3.5rem;
+
+  /* Skeleton tones */
+  --skeleton-tone: color-mix(in oklab, var(--text-primary) 10%, var(--bg-surface));
+  --skeleton-highlight: color-mix(in oklab, var(--text-primary) 18%, var(--bg-surface));
+}
+
+/* Fallback for browsers without CSS light-dark() support */
+@supports not (color: light-dark(white, black)) {
+  :root {
+    --bg-canvas: var(--raw-canvas-light);
+    --bg-surface: var(--raw-surface-light);
+    --bg-elevated: var(--raw-elevated-light);
+    --bg-hover: var(--raw-hover-light);
+    --text-primary: var(--raw-text-primary-light);
+    --text-muted: var(--raw-text-muted-light);
+    --accent-brand: var(--raw-accent-light);
+    --accent-brand-strong: var(--raw-accent-strong-light);
+    --badge-manhwa: var(--raw-manhwa-light);
+    --badge-manga: var(--raw-manga-light);
+    --badge-manhua: var(--raw-manhua-light);
+    --border-subtle: var(--raw-border-subtle-light);
+    --border-strong: var(--raw-border-strong-light);
+    --focus-ring: #dc2626;
+    --scrollbar-track: #f1efe9;
+    --scrollbar-thumb: #71717a;
+
+    @media (prefers-color-scheme: dark) {
+      --bg-canvas: var(--raw-canvas-dark);
+      --bg-surface: var(--raw-surface-dark);
+      --bg-elevated: var(--raw-elevated-dark);
+      --bg-hover: var(--raw-hover-dark);
+      --text-primary: var(--raw-text-primary-dark);
+      --text-muted: var(--raw-text-muted-dark);
+      --accent-brand: var(--raw-accent-dark);
+      --accent-brand-strong: var(--raw-accent-strong-dark);
+      --badge-manhwa: var(--raw-manhwa-dark);
+      --badge-manga: var(--raw-manga-dark);
+      --badge-manhua: var(--raw-manhua-dark);
+      --border-subtle: var(--raw-border-subtle-dark);
+      --border-strong: var(--raw-border-strong-dark);
+      --focus-ring: #f87171;
+      --scrollbar-track: #13151c;
+      --scrollbar-thumb: #6b7280;
+    }
+
+    &:has(> head > meta[name="color-scheme"][content="dark"]) {
+      --bg-canvas: var(--raw-canvas-dark);
+      --bg-surface: var(--raw-surface-dark);
+      --bg-elevated: var(--raw-elevated-dark);
+      --bg-hover: var(--raw-hover-dark);
+      --text-primary: var(--raw-text-primary-dark);
+      --text-muted: var(--raw-text-muted-dark);
+      --accent-brand: var(--raw-accent-dark);
+      --accent-brand-strong: var(--raw-accent-strong-dark);
+      --badge-manhwa: var(--raw-manhwa-dark);
+      --badge-manga: var(--raw-manga-dark);
+      --badge-manhua: var(--raw-manhua-dark);
+      --border-subtle: var(--raw-border-subtle-dark);
+      --border-strong: var(--raw-border-strong-dark);
+      --focus-ring: #f87171;
+      --scrollbar-track: #13151c;
+      --scrollbar-thumb: #6b7280;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --bg-canvas: Canvas;
+    --bg-surface: Canvas;
+    --bg-elevated: Canvas;
+    --bg-hover: Canvas;
+    --text-primary: CanvasText;
+    --text-muted: GrayText;
+    --accent-brand: Highlight;
+    --accent-brand-strong: Highlight;
+    --accent-brand-fg: HighlightText;
+    --border-subtle: CanvasText;
+    --border-strong: CanvasText;
+    --focus-ring: Highlight;
+  }
+}
