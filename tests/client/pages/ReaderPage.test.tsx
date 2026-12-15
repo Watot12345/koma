@@ -168,6 +168,7 @@ const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
 
 beforeEach(() => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   HTMLDialogElement.prototype.showModal = vi.fn(function (
     this: HTMLDialogElement,
   ) {
@@ -512,5 +513,153 @@ describe('ReaderPage', () => {
     expect(finalImgs).toHaveLength(2);
     expect(finalImgs[0]).toHaveAttribute('src', ch2Pages.pages[0].imageUrl);
     expect(finalImgs[1]).toHaveAttribute('src', ch2Pages.pages[1].imageUrl);
+
+    // Chapter switch resets scroll position to top
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('keeps final 2-page spread intact when pressing ArrowLeft (RTL) at spread 3–4 of a 4-page double-page chapter', async () => {
+    const client = createMockClient({
+      getSeries: vi.fn().mockResolvedValue(mangaSeries),
+      getPreferences: vi.fn().mockResolvedValue({
+        ...DEFAULT_READER_PREFERENCES,
+        readingMode: 'double-page',
+        direction: 'rtl',
+      }),
+      getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+    });
+
+    renderReader(client, '/read/mangadex/series-manga/ch-1');
+
+    // Initial spread: 1–2 / 4
+    await waitFor(() => {
+      expect(screen.getByText(/1–2\s*\/\s*4/)).toBeInTheDocument();
+    });
+    expect(screen.getAllByRole('img')).toHaveLength(2);
+
+    // Advance to spread 3–4 / 4
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => {
+      expect(screen.getByText(/3–4\s*\/\s*4/)).toBeInTheDocument();
+    });
+    expect(screen.getAllByRole('img')).toHaveLength(2);
+
+    // Pressing ArrowLeft again on the last spread must keep spread 3–4 intact (not collapse to 4 / 4)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => {
+      expect(screen.getByText(/3–4\s*\/\s*4/)).toBeInTheDocument();
+    });
+    const imgs = screen.getAllByRole('img');
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0]).toHaveAttribute('src', ch1Pages.pages[2].imageUrl);
+    expect(imgs[1]).toHaveAttribute('src', ch1Pages.pages[3].imageUrl);
+  });
+
+  it('gates rendering and progress persistence until series & prefs load, and surfaces getSeries errors', async () => {
+    let resolveSeries!: (value: SeriesDetail) => void;
+    const delayedSeriesPromise = new Promise<SeriesDetail>((resolve) => {
+      resolveSeries = resolve;
+    });
+
+    const singlePageChapter: ChapterPages = {
+      chapterId: 'ch-1',
+      sourceId: 'mangadex',
+      pages: [
+        { index: 0, imageUrl: '/api/proxy/image?sourceId=mangadex&url=only-p1' },
+      ],
+    };
+
+    const client = createMockClient({
+      getSeries: vi.fn().mockReturnValue(delayedSeriesPromise),
+      getChapterPages: vi.fn().mockResolvedValue(singlePageChapter),
+    });
+
+    renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+
+    // While series is still pending, reader must stay in loading state and NEVER call saveProgress with empty seriesTitle
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(/loading/i);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(client.saveProgress).not.toHaveBeenCalled();
+    expect(client.markChapterRead).not.toHaveBeenCalled();
+
+    // Now resolve series -> renders in manhwa long-strip mode
+    await act(async () => {
+      resolveSeries(manhwaSeries);
+      await Promise.resolve();
+    });
+
+    const imgs = await screen.findAllByRole('img');
+    expect(imgs).toHaveLength(1);
+    expect(client.saveProgress).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ seriesTitle: '' }),
+    );
+
+    // Clean up and verify getSeries error is surfaced in role="alert"
+    cleanup();
+    const errorClient = createMockClient({
+      getSeries: vi.fn().mockRejectedValue(new Error('Series failed to load')),
+    });
+    renderReader(errorClient, '/read/mangadex/series-manhwa/ch-1');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Series failed to load');
+  });
+
+  it('restores saved pageIndex when opening a chapter with matching progress.chapterId', async () => {
+    const client = createMockClient({
+      getSeries: vi.fn().mockResolvedValue(mangaSeries),
+      getPreferences: vi.fn().mockResolvedValue({
+        ...DEFAULT_READER_PREFERENCES,
+        readingMode: 'single-page',
+        direction: 'rtl',
+      }),
+      getProgress: vi.fn().mockResolvedValue({
+        sourceId: 'mangadex',
+        seriesId: 'series-manga',
+        seriesTitle: 'Berserk',
+        coverUrl: mangaSeries.coverUrl,
+        contentType: 'manga',
+        chapterId: 'ch-1',
+        chapterNumber: '1',
+        pageIndex: 2,
+        scrollRatio: 0.66,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      }),
+      getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+    });
+
+    renderReader(client, '/read/mangadex/series-manga/ch-1');
+
+    // Saved pageIndex=2 -> displays Page 3 / 4
+    await waitFor(() => {
+      expect(screen.getByText(/3\s*\/\s*4/)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('img')).toHaveAttribute(
+      'src',
+      ch1Pages.pages[2].imageUrl,
+    );
+  });
+
+  it('sets inert on the collapsible reader toolbar header when hidden', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    const { container } = renderReader(client);
+    await screen.findAllByRole('img');
+
+    const header = container.querySelector('header.reader-toolbar') as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(header).not.toHaveAttribute('inert');
+
+    // Click reader stage to hide toolbar
+    const stage = container.querySelector('.reader-stage') as HTMLElement;
+    await user.click(stage);
+
+    expect(header).toHaveAttribute('inert');
   });
 });

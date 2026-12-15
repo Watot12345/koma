@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MangaDexAdapter } from '../../../src/server/sources/mangadex';
 import {
+  SourceNotFoundError,
   SourceRateLimitError,
   SourceRegistry,
 } from '../../../src/server/sources/types';
@@ -239,6 +240,24 @@ describe('MangaDexAdapter & SourceRegistry', () => {
     const err = await adapter.search({ q: 'Solo' }).catch((e) => e);
     expect(err).toBeInstanceOf(SourceRateLimitError);
     expect((err as SourceRateLimitError).retryAfterSec).toBe(45);
+  });
+
+  it('throws SourceNotFoundError when upstream responds 404 on getChapters or getChapterPages', async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
+    const adapter = new MangaDexAdapter(fetchFn);
+
+    const chaptersErr = await adapter
+      .getChapters('missing-series')
+      .catch((e) => e);
+    expect(chaptersErr).toBeInstanceOf(SourceNotFoundError);
+
+    const pagesErr = await adapter
+      .getChapterPages('missing-chapter')
+      .catch((e) => e);
+    expect(pagesErr).toBeInstanceOf(SourceNotFoundError);
   });
 
   it('builds proxied page URLs from at-home/server response', async () => {

@@ -589,9 +589,15 @@ a {
   color: var(--text-primary);
 }
 
+.modal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
 .modal-dialog::backdrop {
   background-color: rgb(0 0 0 / 0.55);
   backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .modal-dialog__header {

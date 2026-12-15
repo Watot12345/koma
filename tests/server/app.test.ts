@@ -4,6 +4,7 @@ import { createApp } from '../../src/server/app';
 import { createDatabase } from '../../src/server/db/database';
 import { LibraryRepository } from '../../src/server/db/repository';
 import {
+  SourceNotFoundError,
   SourceRateLimitError,
   SourceRegistry,
   type GetChaptersOptions,
@@ -256,6 +257,30 @@ describe('Hono REST API (createApp)', () => {
         '/api/sources/nope/chapters/ch-1/pages',
       );
       expect(unknownSource.status).toBe(404);
+    });
+
+    it('returns 404 JSON when adapter throws SourceNotFoundError on /chapters or /pages', async () => {
+      adapter.getChapters.mockRejectedValueOnce(
+        new SourceNotFoundError('Series chapters not found'),
+      );
+      const chaptersRes = await app.request(
+        '/api/sources/mangadex/series/missing-id/chapters',
+      );
+      expect(chaptersRes.status).toBe(404);
+      expect(await chaptersRes.json()).toEqual({
+        error: 'Series chapters not found',
+      });
+
+      adapter.getChapterPages.mockRejectedValueOnce(
+        new SourceNotFoundError('Chapter pages not found'),
+      );
+      const pagesRes = await app.request(
+        '/api/sources/mangadex/chapters/missing-ch/pages',
+      );
+      expect(pagesRes.status).toBe(404);
+      expect(await pagesRes.json()).toEqual({
+        error: 'Chapter pages not found',
+      });
     });
   });
 

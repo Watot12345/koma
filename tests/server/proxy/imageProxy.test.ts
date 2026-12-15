@@ -141,6 +141,9 @@ describe('createImageProxyHandler', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(res.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect(res.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; sandbox",
+    );
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(imageBytes);
 
     expect(fetchFn).toHaveBeenCalledTimes(1);
@@ -163,6 +166,25 @@ describe('createImageProxyHandler', () => {
     const app = createTestApp(fetchFn);
 
     const targetUrl = 'https://uploads.mangadex.org/covers/1/a.jpg';
+    const res = await app.request(
+      `/api/proxy/image?source=mangadex&url=${encodeURIComponent(targetUrl)}`,
+    );
+
+    expect(res.status).toBe(502);
+  });
+
+  it('rejects image/svg+xml upstream Content-Type with 502 to prevent same-origin SVG XSS', async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', {
+        status: 200,
+        headers: {
+          'content-type': 'image/svg+xml; charset=utf-8',
+        },
+      }),
+    );
+    const app = createTestApp(fetchFn);
+
+    const targetUrl = 'https://uploads.mangadex.org/covers/1/a.svg';
     const res = await app.request(
       `/api/proxy/image?source=mangadex&url=${encodeURIComponent(targetUrl)}`,
     );

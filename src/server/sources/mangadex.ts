@@ -9,6 +9,7 @@ import {
   type SeriesSummary,
 } from '../../shared/types';
 import {
+  SourceNotFoundError,
   SourceRateLimitError,
   type GetChaptersOptions,
   type SourceAdapter,
@@ -243,8 +244,13 @@ export class MangaDexAdapter implements SourceAdapter {
       );
     }
 
-    if (opts?.allowNotFound && response.status === 404) {
-      return null;
+    if (response.status === 404) {
+      if (opts?.allowNotFound) {
+        return null;
+      }
+      throw new SourceNotFoundError(
+        `MangaDex resource not found: ${url.pathname}`,
+      );
     }
 
     if (!response.ok) {

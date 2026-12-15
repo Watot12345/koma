@@ -3,6 +3,14 @@ import type { SourceRegistry } from '../sources/types';
 
 const USER_AGENT = 'KomaReader/1.0';
 const CACHE_CONTROL = 'public, max-age=3600';
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'image/bmp',
+]);
 
 /**
  * Validates that an upstream image URL uses HTTPS without credentials or
@@ -98,9 +106,9 @@ export function createImageProxyHandler(
 
     const contentType = upstream.headers.get('content-type') ?? '';
     const mimeType = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-    if (!mimeType.startsWith('image/')) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
       await upstream.body?.cancel().catch(() => {});
-      return c.json({ error: 'Upstream response is not an image' }, 502);
+      return c.json({ error: 'Upstream response is not a supported raster image' }, 502);
     }
 
     if (!upstream.body) {
@@ -113,6 +121,7 @@ export function createImageProxyHandler(
         'Content-Type': contentType,
         'Cache-Control': CACHE_CONTROL,
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
       },
     });
   };

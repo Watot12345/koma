@@ -13,6 +13,7 @@ import { apiClient, type ApiClient } from '../api/client';
 
 export interface SeriesDetailPageProps {
   client?: ApiClient;
+  prefsRevision?: number;
 }
 
 type ChapterSortOrder = 'asc' | 'desc';
@@ -81,7 +82,10 @@ function formatPublishedDate(publishedAt: string | null): string | null {
   });
 }
 
-export function SeriesDetailPage({ client = apiClient }: SeriesDetailPageProps) {
+export function SeriesDetailPage({
+  client = apiClient,
+  prefsRevision = 0,
+}: SeriesDetailPageProps) {
   const { sourceId, seriesId } = useParams<{
     sourceId: string;
     seriesId: string;
@@ -89,6 +93,8 @@ export function SeriesDetailPage({ client = apiClient }: SeriesDetailPageProps) 
 
   const [series, setSeries] = useState<SeriesDetail | null>(null);
   const [chapters, setChapters] = useState<ChapterSummary[]>([]);
+  const [totalChapters, setTotalChapters] = useState(0);
+  const [loadingMoreChapters, setLoadingMoreChapters] = useState(false);
   const [preferredLanguage, setPreferredLanguage] = useState(
     DEFAULT_READER_PREFERENCES.preferredLanguage,
   );
@@ -156,6 +162,7 @@ export function SeriesDetailPage({ client = apiClient }: SeriesDetailPageProps) 
 
         setSeries(seriesDetail);
         setChapters(chaptersResult.chapters);
+        setTotalChapters(chaptersResult.total);
         setPreferredLanguage(prefs.preferredLanguage);
         setLibraryEntry(matchingEntry);
         setProgress(progressData);
@@ -179,7 +186,40 @@ export function SeriesDetailPage({ client = apiClient }: SeriesDetailPageProps) 
     return () => {
       cancelled = true;
     };
-  }, [client, sourceId, seriesId, reloadToken]);
+  }, [client, sourceId, seriesId, reloadToken, prefsRevision]);
+
+  const handleLoadMoreChapters = useCallback(async () => {
+    if (!sourceId || !seriesId || loadingMoreChapters) return;
+    setLoadingMoreChapters(true);
+    setActionError(null);
+    try {
+      const next = await client.getChapters(sourceId, seriesId, {
+        lang: preferredLanguage,
+        order: 'asc',
+        offset: chapters.length,
+        limit: 100,
+      });
+      setChapters((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        const uniqueNext = next.chapters.filter((c) => !seen.has(c.id));
+        return [...prev, ...uniqueNext];
+      });
+      setTotalChapters(next.total);
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to load more chapters.',
+      );
+    } finally {
+      setLoadingMoreChapters(false);
+    }
+  }, [
+    client,
+    sourceId,
+    seriesId,
+    preferredLanguage,
+    chapters.length,
+    loadingMoreChapters,
+  ]);
 
   const sortedChapters = useMemo(
     () => sortChapters(chapters, sortOrder),
@@ -510,76 +550,93 @@ export function SeriesDetailPage({ client = apiClient }: SeriesDetailPageProps) 
                 </p>
               </div>
             ) : (
-              <ul className="chapter-list" aria-label="Chapters">
-                {sortedChapters.map((chapter) => {
-                  const isRead = readChapterIds.has(chapter.id);
-                  const isCurrent = progress?.chapterId === chapter.id;
-                  const isPending = pendingChapterIds.has(chapter.id);
-                  const chapterLabel = formatChapterLabel(chapter);
-                  const publishedDate = formatPublishedDate(chapter.publishedAt);
-                  const readHref = `/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(chapter.id)}`;
+              <>
+                <ul className="chapter-list" aria-label="Chapters">
+                  {sortedChapters.map((chapter) => {
+                    const isRead = readChapterIds.has(chapter.id);
+                    const isCurrent = progress?.chapterId === chapter.id;
+                    const isPending = pendingChapterIds.has(chapter.id);
+                    const chapterLabel = formatChapterLabel(chapter);
+                    const publishedDate = formatPublishedDate(chapter.publishedAt);
+                    const readHref = `/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(chapter.id)}`;
 
-                  return (
-                    <li
-                      key={chapter.id}
-                      className={
-                        isRead
-                          ? 'chapter-row chapter-row--read'
-                          : 'chapter-row'
-                      }
-                      data-read={isRead ? 'true' : 'false'}
-                    >
-                      <Link to={readHref} className="chapter-row__link">
-                        <div className="chapter-row__primary">
-                          <span className="chapter-row__number tabular-nums">
-                            {chapterLabel}
-                          </span>
-                          {chapter.title && (
-                            <span className="chapter-row__title">
-                              {chapter.title}
-                            </span>
-                          )}
-                          {isCurrent && (
-                            <span className="badge chapter-row__current">
-                              Current
-                            </span>
-                          )}
-                        </div>
-                        <div className="chapter-row__meta">
-                          {chapter.volume && (
-                            <span className="tabular-nums">
-                              Vol. {chapter.volume}
-                            </span>
-                          )}
-                          {chapter.scanlationGroup && (
-                            <span>{chapter.scanlationGroup}</span>
-                          )}
-                          {publishedDate && <span>{publishedDate}</span>}
-                        </div>
-                      </Link>
-
-                      <button
-                        type="button"
+                    return (
+                      <li
+                        key={chapter.id}
                         className={
                           isRead
-                            ? 'btn btn-ghost chapter-row__toggle chapter-row__toggle--read'
-                            : 'btn btn-ghost chapter-row__toggle'
+                            ? 'chapter-row chapter-row--read'
+                            : 'chapter-row'
                         }
-                        aria-pressed={isRead}
-                        aria-label={
-                          isRead
-                            ? `Mark ${chapterLabel} as unread`
-                            : `Mark ${chapterLabel} as read`
-                        }
-                        disabled={isPending}
-                        onClick={() => void handleToggleChapterRead(chapter.id)}
+                        data-read={isRead ? 'true' : 'false'}
                       >
-                        {isRead ? 'Read' : 'Mark read'}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                        <Link to={readHref} className="chapter-row__link">
+                          <div className="chapter-row__primary">
+                            <span className="chapter-row__number tabular-nums">
+                              {chapterLabel}
+                            </span>
+                            {chapter.title && (
+                              <span className="chapter-row__title">
+                                {chapter.title}
+                              </span>
+                            )}
+                            {isCurrent && (
+                              <span className="badge chapter-row__current">
+                                Current
+                              </span>
+                            )}
+                          </div>
+                          <div className="chapter-row__meta">
+                            {chapter.volume && (
+                              <span className="tabular-nums">
+                                Vol. {chapter.volume}
+                              </span>
+                            )}
+                            {chapter.scanlationGroup && (
+                              <span>{chapter.scanlationGroup}</span>
+                            )}
+                            {publishedDate && <span>{publishedDate}</span>}
+                          </div>
+                        </Link>
+
+                        <button
+                          type="button"
+                          className={
+                            isRead
+                              ? 'btn btn-ghost chapter-row__toggle chapter-row__toggle--read'
+                              : 'btn btn-ghost chapter-row__toggle'
+                          }
+                          aria-pressed={isRead}
+                          aria-label={
+                            isRead
+                              ? `Mark ${chapterLabel} as unread`
+                              : `Mark ${chapterLabel} as read`
+                          }
+                          disabled={isPending}
+                          onClick={() => void handleToggleChapterRead(chapter.id)}
+                        >
+                          {isRead ? 'Read' : 'Mark read'}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {chapters.length < totalChapters && (
+                  <div className="pagination-row">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={loadingMoreChapters}
+                      onClick={() => void handleLoadMoreChapters()}
+                    >
+                      {loadingMoreChapters
+                        ? 'Loading…'
+                        : `Load more chapters (${chapters.length} / ${totalChapters})`}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </section>
         </>

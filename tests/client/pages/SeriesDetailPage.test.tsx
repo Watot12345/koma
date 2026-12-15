@@ -399,4 +399,45 @@ describe('SeriesDetailPage', () => {
     expect(screen.getByText(/settings/i)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /start reading/i })).toBeNull();
   });
+
+  it('paginates chapters with a Load more chapters button when total exceeds loaded chapters', async () => {
+    const user = userEvent.setup();
+    const extraChapter: ChapterSummary = {
+      id: 'ch-3',
+      sourceId: 'mangadex',
+      seriesId: 'series-1',
+      chapterNumber: '3',
+      volume: '1',
+      title: 'The System',
+      language: 'en',
+      scanlationGroup: 'Flame Scans',
+      publishedAt: '2024-01-22T00:00:00.000Z',
+      pageCount: 25,
+    };
+
+    const getChapters = vi
+      .fn()
+      .mockResolvedValueOnce({ chapters: sampleChapters.slice(0, 2), total: 3 })
+      .mockResolvedValueOnce({ chapters: [extraChapter], total: 3 });
+
+    const client = createMockClient({ getChapters });
+    renderPage(client);
+
+    await screen.findByRole('heading', { level: 1, name: 'Solo Leveling' });
+    const loadMoreBtn = screen.getByRole('button', {
+      name: /load more chapters/i,
+    });
+    await user.click(loadMoreBtn);
+
+    expect(getChapters).toHaveBeenLastCalledWith('mangadex', 'series-1', {
+      lang: 'en',
+      order: 'asc',
+      offset: 2,
+      limit: 100,
+    });
+    expect(await screen.findByText(/The System/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /load more chapters/i }),
+    ).toBeNull();
+  });
 });

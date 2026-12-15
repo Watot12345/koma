@@ -59,6 +59,7 @@ export function App({ client = apiClient }: AppProps) {
   const [prefs, setPrefs] = useState<ReaderPreferences>(
     DEFAULT_READER_PREFERENCES,
   );
+  const [prefsRevision, setPrefsRevision] = useState(0);
   const [prefsError, setPrefsError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -93,6 +94,7 @@ export function App({ client = apiClient }: AppProps) {
     try {
       const saved = await client.updatePreferences({ preferredLanguage });
       setPrefs(saved);
+      setPrefsRevision((n) => n + 1);
     } catch (err: unknown) {
       setPrefsError(
         err instanceof Error ? err.message : 'Failed to save language.',
@@ -117,6 +119,7 @@ export function App({ client = apiClient }: AppProps) {
         contentRatings: nextRatings,
       });
       setPrefs(saved);
+      setPrefsRevision((n) => n + 1);
     } catch (err: unknown) {
       setPrefsError(
         err instanceof Error ? err.message : 'Failed to save content ratings.',
@@ -190,10 +193,15 @@ export function App({ client = apiClient }: AppProps) {
       >
         <Routes>
           <Route path="/" element={<LibraryPage client={client} />} />
-          <Route path="/browse" element={<BrowsePage client={client} />} />
+          <Route
+            path="/browse"
+            element={<BrowsePage client={client} prefsRevision={prefsRevision} />}
+          />
           <Route
             path="/series/:sourceId/:seriesId"
-            element={<SeriesDetailPage client={client} />}
+            element={
+              <SeriesDetailPage client={client} prefsRevision={prefsRevision} />
+            }
           />
           <Route
             path="/read/:sourceId/:seriesId/:chapterId"

@@ -140,9 +140,18 @@
     --text-muted: var(--raw-text-muted-light);
     --accent-brand: var(--raw-accent-light);
     --accent-brand-strong: var(--raw-accent-strong-light);
+    --accent-brand-tint: color-mix(in oklab, var(--raw-accent-light) 12%, transparent);
     --badge-manhwa: var(--raw-manhwa-light);
+    --badge-manhwa-bg: color-mix(in oklab, var(--raw-manhwa-light) 12%, transparent);
     --badge-manga: var(--raw-manga-light);
+    --badge-manga-bg: color-mix(in oklab, var(--raw-manga-light) 12%, transparent);
     --badge-manhua: var(--raw-manhua-light);
+    --badge-manhua-bg: color-mix(in oklab, var(--raw-manhua-light) 12%, transparent);
+    --badge-unknown-bg: color-mix(in oklab, var(--raw-text-muted-light) 14%, transparent);
+    --danger: #b91c1c;
+    --danger-bg: color-mix(in oklab, #b91c1c 12%, transparent);
+    --success: #047857;
+    --warning: #b45309;
     --border-subtle: var(--raw-border-subtle-light);
     --border-strong: var(--raw-border-strong-light);
     --focus-ring: #dc2626;
@@ -158,9 +167,18 @@
       --text-muted: var(--raw-text-muted-dark);
       --accent-brand: var(--raw-accent-dark);
       --accent-brand-strong: var(--raw-accent-strong-dark);
+      --accent-brand-tint: color-mix(in oklab, var(--raw-accent-dark) 16%, transparent);
       --badge-manhwa: var(--raw-manhwa-dark);
+      --badge-manhwa-bg: color-mix(in oklab, var(--raw-manhwa-dark) 16%, transparent);
       --badge-manga: var(--raw-manga-dark);
+      --badge-manga-bg: color-mix(in oklab, var(--raw-manga-dark) 16%, transparent);
       --badge-manhua: var(--raw-manhua-dark);
+      --badge-manhua-bg: color-mix(in oklab, var(--raw-manhua-dark) 16%, transparent);
+      --badge-unknown-bg: color-mix(in oklab, var(--raw-text-muted-dark) 18%, transparent);
+      --danger: #f87171;
+      --danger-bg: color-mix(in oklab, #f87171 16%, transparent);
+      --success: #34d399;
+      --warning: #fbbf24;
       --border-subtle: var(--raw-border-subtle-dark);
       --border-strong: var(--raw-border-strong-dark);
       --focus-ring: #f87171;
@@ -177,14 +195,51 @@
       --text-muted: var(--raw-text-muted-dark);
       --accent-brand: var(--raw-accent-dark);
       --accent-brand-strong: var(--raw-accent-strong-dark);
+      --accent-brand-tint: color-mix(in oklab, var(--raw-accent-dark) 16%, transparent);
       --badge-manhwa: var(--raw-manhwa-dark);
+      --badge-manhwa-bg: color-mix(in oklab, var(--raw-manhwa-dark) 16%, transparent);
       --badge-manga: var(--raw-manga-dark);
+      --badge-manga-bg: color-mix(in oklab, var(--raw-manga-dark) 16%, transparent);
       --badge-manhua: var(--raw-manhua-dark);
+      --badge-manhua-bg: color-mix(in oklab, var(--raw-manhua-dark) 16%, transparent);
+      --badge-unknown-bg: color-mix(in oklab, var(--raw-text-muted-dark) 18%, transparent);
+      --danger: #f87171;
+      --danger-bg: color-mix(in oklab, #f87171 16%, transparent);
+      --success: #34d399;
+      --warning: #fbbf24;
       --border-subtle: var(--raw-border-subtle-dark);
       --border-strong: var(--raw-border-strong-dark);
       --focus-ring: #f87171;
       --scrollbar-track: #13151c;
       --scrollbar-thumb: #6b7280;
+    }
+
+    &:has(> head > meta[name="color-scheme"][content="light"]) {
+      --bg-canvas: var(--raw-canvas-light);
+      --bg-surface: var(--raw-surface-light);
+      --bg-elevated: var(--raw-elevated-light);
+      --bg-hover: var(--raw-hover-light);
+      --text-primary: var(--raw-text-primary-light);
+      --text-muted: var(--raw-text-muted-light);
+      --accent-brand: var(--raw-accent-light);
+      --accent-brand-strong: var(--raw-accent-strong-light);
+      --accent-brand-tint: color-mix(in oklab, var(--raw-accent-light) 12%, transparent);
+      --badge-manhwa: var(--raw-manhwa-light);
+      --badge-manhwa-bg: color-mix(in oklab, var(--raw-manhwa-light) 12%, transparent);
+      --badge-manga: var(--raw-manga-light);
+      --badge-manga-bg: color-mix(in oklab, var(--raw-manga-light) 12%, transparent);
+      --badge-manhua: var(--raw-manhua-light);
+      --badge-manhua-bg: color-mix(in oklab, var(--raw-manhua-light) 12%, transparent);
+      --badge-unknown-bg: color-mix(in oklab, var(--raw-text-muted-light) 14%, transparent);
+      --danger: #b91c1c;
+      --danger-bg: color-mix(in oklab, #b91c1c 12%, transparent);
+      --success: #047857;
+      --warning: #b45309;
+      --border-subtle: var(--raw-border-subtle-light);
+      --border-strong: var(--raw-border-strong-light);
+      --focus-ring: #dc2626;
+      --scrollbar-track: #f1efe9;
+      --scrollbar-thumb: #71717a;
     }
   }
 }

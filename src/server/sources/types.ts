@@ -17,6 +17,13 @@ export class SourceRateLimitError extends Error {
   }
 }
 
+export class SourceNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SourceNotFoundError';
+  }
+}
+
 export interface GetChaptersOptions {
   language?: string;
   order?: 'asc' | 'desc';

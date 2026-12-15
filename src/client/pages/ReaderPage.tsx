@@ -16,6 +16,7 @@ import {
   type ReaderPreferences,
   type ReadingDirection,
   type ReadingMode,
+  type ReadingProgress,
   type SeriesDetail,
 } from '../../shared/types';
 import { apiClient, type ApiClient } from '../api/client';
@@ -88,6 +89,11 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const { theme, setTheme } = useTheme();
 
   const [series, setSeries] = useState<SeriesDetail | null>(null);
+  const [metaReady, setMetaReady] = useState(false);
+  const [metaError, setMetaError] = useState<string | null>(null);
+  const [savedProgress, setSavedProgress] = useState<ReadingProgress | null>(
+    null,
+  );
   const [chapters, setChapters] = useState<ChapterSummary[]>([]);
   const [readChapterIds, setReadChapterIds] = useState<Set<string>>(
     () => new Set(),
@@ -108,23 +114,32 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const [chaptersOpen, setChaptersOpen] = useState(false);
 
   const markedReadRef = useRef(false);
+  const restoredChapterRef = useRef<string | null>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
 
-  // Load series metadata, chapters, preferences, and read chapters
+  // Load series metadata, chapters, preferences, read chapters, and saved progress
   useEffect(() => {
     if (!sourceId || !seriesId) return;
     let cancelled = false;
 
+    setMetaReady(false);
+    setMetaError(null);
+    setSeries(null);
+    setSavedProgress(null);
+
     Promise.all([
       client.getSeries(sourceId, seriesId),
-      client.getPreferences(),
+      client.getPreferences().catch(() => DEFAULT_READER_PREFERENCES),
       client.listReadChapters(sourceId, seriesId).catch(() => []),
+      client.getProgress(sourceId, seriesId).catch(() => null),
     ])
-      .then(async ([loadedSeries, loadedPrefs, loadedRead]) => {
+      .then(async ([loadedSeries, loadedPrefs, loadedRead, loadedProgress]) => {
         if (cancelled) return;
         setSeries(loadedSeries);
         setPrefs(loadedPrefs);
         setReadChapterIds(new Set(loadedRead.map((item) => item.chapterId)));
+        setSavedProgress(loadedProgress);
+        setMetaReady(true);
 
         try {
           const chaptersResult = await client.getChapters(sourceId, seriesId, {
@@ -139,8 +154,12 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
           // Non-fatal: reader can still display pages without full chapter list
         }
       })
-      .catch(() => {
-        // Non-fatal: pages effect handles page loading state
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setMetaError(
+          err instanceof Error ? err.message : 'Failed to load series.',
+        );
+        setMetaReady(true);
       });
 
     return () => {
@@ -153,7 +172,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     if (!sourceId || !seriesId || !chapterId) return;
 
     const controller = new AbortController();
+    window.scrollTo(0, 0);
     markedReadRef.current = false;
+    restoredChapterRef.current = null;
     setPages([]);
     setFailedPanels({});
     setRetryCounts({});
@@ -195,6 +216,58 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const isRtl = resolvedSettings.direction === 'rtl';
   const pageStep = isDoublePage ? 2 : 1;
 
+  const isReaderReady = metaReady && !pagesLoading;
+  const activeError = metaError ?? pagesError;
+  const canPersist =
+    metaReady && series !== null && series.title.trim().length > 0;
+
+  // Restore saved pageIndex (paged) or scrollRatio (long-strip) once series, prefs, and pages are ready
+  useEffect(() => {
+    if (
+      !isReaderReady ||
+      activeError ||
+      !chapterId ||
+      pages.length === 0 ||
+      restoredChapterRef.current === chapterId
+    ) {
+      return;
+    }
+
+    restoredChapterRef.current = chapterId;
+
+    if (!savedProgress || savedProgress.chapterId !== chapterId) {
+      return;
+    }
+
+    if (!isLongStrip) {
+      const clamped = Math.min(
+        pages.length - 1,
+        Math.max(0, Math.floor(savedProgress.pageIndex)),
+      );
+      const aligned = isDoublePage ? clamped - (clamped % 2) : clamped;
+      setCurrentPageIndex(aligned);
+      return;
+    }
+
+    if (savedProgress.scrollRatio > 0) {
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      if (maxScroll > 0) {
+        window.scrollTo(0, Math.round(savedProgress.scrollRatio * maxScroll));
+      }
+    }
+  }, [
+    isReaderReady,
+    activeError,
+    chapterId,
+    pages.length,
+    savedProgress,
+    isLongStrip,
+    isDoublePage,
+  ]);
+
   const currentChapterIndex = useMemo(
     () => chapters.findIndex((ch) => ch.id === chapterId),
     [chapters, chapterId],
@@ -210,12 +283,14 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
   const persistProgress = useCallback(
     (pageIndex: number, scrollRatio: number) => {
-      if (!sourceId || !seriesId || !chapterId) return;
+      if (!sourceId || !seriesId || !chapterId || !canPersist || !series) {
+        return;
+      }
       void client
         .saveProgress(sourceId, seriesId, {
-          seriesTitle: series?.title ?? '',
-          coverUrl: series?.coverUrl ?? null,
-          contentType: series?.contentType ?? 'unknown',
+          seriesTitle: series.title,
+          coverUrl: series.coverUrl ?? null,
+          contentType: series.contentType,
           chapterId,
           chapterNumber: currentChapter?.chapterNumber ?? null,
           pageIndex,
@@ -230,9 +305,8 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
       sourceId,
       seriesId,
       chapterId,
-      series?.title,
-      series?.coverUrl,
-      series?.contentType,
+      canPersist,
+      series,
       currentChapter?.chapterNumber,
     ],
   );
@@ -254,7 +328,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
   // Long-strip scrollend progress persistence
   const handleLongStripScrollEnd = useCallback(() => {
-    if (!isLongStrip || pages.length === 0) return;
+    if (!isLongStrip || !isReaderReady || !canPersist || pages.length === 0) {
+      return;
+    }
 
     const maxScroll =
       document.documentElement.scrollHeight - window.innerHeight;
@@ -270,10 +346,17 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     if (scrollRatio >= 0.9) {
       markCurrentChapterRead();
     }
-  }, [isLongStrip, pages.length, persistProgress, markCurrentChapterRead]);
+  }, [
+    isLongStrip,
+    isReaderReady,
+    canPersist,
+    pages.length,
+    persistProgress,
+    markCurrentChapterRead,
+  ]);
 
   useScrollEnd(
-    isLongStrip ? window : null,
+    isLongStrip && isReaderReady ? window : null,
     handleLongStripScrollEnd,
   );
 
@@ -305,7 +388,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     setCurrentPageIndex((prev) => {
       if (pages.length === 0) return 0;
       const next = prev + pageStep;
-      return next < pages.length ? next : Math.max(0, pages.length - 1);
+      return next < pages.length ? next : prev;
     });
   }, [pages.length, pageStep]);
 
@@ -315,7 +398,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
   // Persist progress & auto-mark read in paged mode
   useEffect(() => {
-    if (isLongStrip || pages.length === 0) return;
+    if (isLongStrip || !isReaderReady || !canPersist || pages.length === 0) {
+      return;
+    }
 
     const isLastSpread = currentPageIndex + pageStep >= pages.length;
     const scrollRatio =
@@ -332,6 +417,8 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     }
   }, [
     isLongStrip,
+    isReaderReady,
+    canPersist,
     pages.length,
     currentPageIndex,
     pageStep,
@@ -469,6 +556,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
             ? 'reader-toolbar'
             : 'reader-toolbar reader-toolbar--hidden'
         }
+        inert={!toolbarVisible}
       >
         <div className="reader-toolbar__left">
           <Link to={seriesHref} className="btn btn-ghost">
@@ -520,13 +608,13 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
           setToolbarVisible((prev) => !prev);
         }}
       >
-        {pagesLoading ? (
+        {pagesLoading || !metaReady ? (
           <div className="reader-status" role="status">
             Loading chapter pages…
           </div>
-        ) : pagesError ? (
+        ) : metaError || pagesError ? (
           <div className="reader-status" role="alert">
-            <p>{pagesError}</p>
+            <p>{metaError ?? pagesError}</p>
             <Link to={seriesHref} className="btn">
               Back to Series
             </Link>

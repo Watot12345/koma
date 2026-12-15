@@ -12,6 +12,7 @@ import type {
 import type { LibraryRepository } from './db/repository';
 import { createImageProxyHandler } from './proxy/imageProxy';
 import {
+  SourceNotFoundError,
   SourceRateLimitError,
   type GetChaptersOptions,
   type SourceRegistry,
@@ -160,6 +161,10 @@ export function createApp(deps: CreateAppDeps): Hono {
         },
         429,
       );
+    }
+
+    if (err instanceof SourceNotFoundError) {
+      return c.json({ error: err.message }, 404);
     }
 
     return c.json(

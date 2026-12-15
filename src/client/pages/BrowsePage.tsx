@@ -12,6 +12,7 @@ import { SeriesCard } from '../components/SeriesCard';
 
 export interface BrowsePageProps {
   client?: ApiClient;
+  prefsRevision?: number;
 }
 
 type ContentTypeFilter = 'all' | 'manhwa' | 'manga';
@@ -34,7 +35,10 @@ interface BrowseError {
   retryAfterSec?: number;
 }
 
-export function BrowsePage({ client = apiClient }: BrowsePageProps) {
+export function BrowsePage({
+  client = apiClient,
+  prefsRevision = 0,
+}: BrowsePageProps) {
   const [sources, setSources] = useState<SourceInfo[]>([]);
   const [activeSourceId, setActiveSourceId] = useState<string>('');
   const [contentRatings, setContentRatings] = useState<ContentRating[]>(
@@ -55,7 +59,7 @@ export function BrowsePage({ client = apiClient }: BrowsePageProps) {
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
   const [retryToken, setRetryToken] = useState(0);
 
-  // Load sources and content-rating preferences once on mount.
+  // Load sources and content-rating preferences on mount and when Settings change.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -72,7 +76,11 @@ export function BrowsePage({ client = apiClient }: BrowsePageProps) {
         setSources(sourceList);
         setContentRatings(prefs.contentRatings);
         if (sourceList.length > 0) {
-          setActiveSourceId(sourceList[0].id);
+          setActiveSourceId((prev) =>
+            prev && sourceList.some((s) => s.id === prev)
+              ? prev
+              : sourceList[0].id,
+          );
         } else {
           setLoading(false);
           setStatusAnnouncement('');
@@ -94,7 +102,7 @@ export function BrowsePage({ client = apiClient }: BrowsePageProps) {
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, prefsRevision]);
 
   const buildSearchParams = useCallback(
     (nextOffset: number): SearchParams => {
