@@ -19,7 +19,7 @@ import {
   type ReadingProgress,
   type SeriesDetail,
 } from '../../shared/types';
-import { apiClient, type ApiClient } from '../api/client';
+import { ApiError, apiClient, type ApiClient } from '../api/client';
 import { ModalDialog } from '../components/ModalDialog';
 import { useScrollEnd } from '../hooks/useScrollEnd';
 import { type ThemePreference, useTheme } from '../hooks/useTheme';
@@ -112,6 +112,8 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [pagesRetryToken, setPagesRetryToken] = useState(0);
+  const [metaRetryToken, setMetaRetryToken] = useState(0);
 
   const markedReadRef = useRef(false);
   const restoredChapterRef = useRef<string | null>(null);
@@ -142,13 +144,35 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         setMetaReady(true);
 
         try {
-          const chaptersResult = await client.getChapters(sourceId, seriesId, {
-            lang: loadedPrefs.preferredLanguage,
-            order: 'asc',
-            limit: 500,
-          });
+          const allChapters: ChapterSummary[] = [];
+          const seenIds = new Set<string>();
+          const batchLimit = 500;
+          let offset = 0;
+
+          while (!cancelled) {
+            const chaptersResult = await client.getChapters(sourceId, seriesId, {
+              lang: loadedPrefs.preferredLanguage,
+              order: 'asc',
+              limit: batchLimit,
+              ...(offset > 0 ? { offset } : {}),
+            });
+            for (const ch of chaptersResult.chapters) {
+              if (!seenIds.has(ch.id)) {
+                seenIds.add(ch.id);
+                allChapters.push(ch);
+              }
+            }
+            if (
+              chaptersResult.chapters.length === 0 ||
+              allChapters.length >= chaptersResult.total
+            ) {
+              break;
+            }
+            offset += chaptersResult.chapters.length;
+          }
+
           if (!cancelled) {
-            setChapters(chaptersResult.chapters);
+            setChapters(allChapters);
           }
         } catch {
           // Non-fatal: reader can still display pages without full chapter list
@@ -156,16 +180,24 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setMetaError(
-          err instanceof Error ? err.message : 'Failed to load series.',
-        );
+        if (err instanceof ApiError && err.status === 429) {
+          setMetaError(
+            err.retryAfterSec
+              ? `Rate limit reached. Please wait about ${err.retryAfterSec} seconds and try again.`
+              : 'Rate limit reached. Please wait a moment and try again.',
+          );
+        } else {
+          setMetaError(
+            err instanceof Error ? err.message : 'Failed to load series.',
+          );
+        }
         setMetaReady(true);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [client, sourceId, seriesId]);
+  }, [client, sourceId, seriesId, metaRetryToken]);
 
   // Load chapter pages with AbortController to prevent stale chapter flashes
   useEffect(() => {
@@ -195,16 +227,24 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         if (controller.signal.aborted) {
           return;
         }
-        setPagesError(
-          err instanceof Error ? err.message : 'Failed to load chapter pages.',
-        );
+        if (err instanceof ApiError && err.status === 429) {
+          setPagesError(
+            err.retryAfterSec
+              ? `Rate limit reached. Please wait about ${err.retryAfterSec} seconds and try again.`
+              : 'Rate limit reached. Please wait a moment and try again.',
+          );
+        } else {
+          setPagesError(
+            err instanceof Error ? err.message : 'Failed to load chapter pages.',
+          );
+        }
         setPagesLoading(false);
       });
 
     return () => {
       controller.abort();
     };
-  }, [client, sourceId, seriesId, chapterId]);
+  }, [client, sourceId, seriesId, chapterId, pagesRetryToken]);
 
   const resolvedSettings = useMemo(
     () => resolveReaderSettings(prefs, series?.contentType ?? 'unknown'),
@@ -456,6 +496,19 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         } else {
           goNextPage();
         }
+      } else if (event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault();
+        if (event.shiftKey) {
+          goPrevPage();
+        } else {
+          goNextPage();
+        }
+      } else if (event.key === 'j' || event.key === 'J') {
+        event.preventDefault();
+        goNextPage();
+      } else if (event.key === 'k' || event.key === 'K') {
+        event.preventDefault();
+        goPrevPage();
       }
     };
 
@@ -563,9 +616,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
             ← Series
           </Link>
           <div className="reader-toolbar__meta">
-            <span className="reader-toolbar__title">
+            <h1 className="reader-toolbar__title">
               {series?.title ?? 'Reader'}
-            </span>
+            </h1>
             {currentChapter && (
               <span className="reader-toolbar__chapter">
                 {formatChapterLabel(currentChapter)}
@@ -615,9 +668,24 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         ) : metaError || pagesError ? (
           <div className="reader-status" role="alert">
             <p>{metaError ?? pagesError}</p>
-            <Link to={seriesHref} className="btn">
-              Back to Series
-            </Link>
+            <div className="reader-status__actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  if (metaError) {
+                    setMetaRetryToken((n) => n + 1);
+                  } else {
+                    setPagesRetryToken((n) => n + 1);
+                  }
+                }}
+              >
+                Retry
+              </button>
+              <Link to={seriesHref} className="btn">
+                Back to Series
+              </Link>
+            </div>
           </div>
         ) : pages.length === 0 ? (
           <div className="reader-status">
@@ -688,6 +756,32 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
               className={`reader-paged__spread${
                 isRtl ? ' reader-paged__spread--rtl' : ''
               }`}
+              onClick={(event) => {
+                const target = event.target as HTMLElement;
+                if (target.closest('button, a, dialog')) {
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) {
+                  return;
+                }
+                const ratio = (event.clientX - rect.left) / rect.width;
+                if (ratio < 0.25) {
+                  event.stopPropagation();
+                  if (isRtl) {
+                    goNextPage();
+                  } else {
+                    goPrevPage();
+                  }
+                } else if (ratio > 0.75) {
+                  event.stopPropagation();
+                  if (isRtl) {
+                    goPrevPage();
+                  } else {
+                    goNextPage();
+                  }
+                }
+              }}
             >
               {visiblePagedPages.map((page, offset) => {
                 const pageNumber = currentPageIndex + offset + 1;

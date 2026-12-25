@@ -662,4 +662,163 @@ describe('ReaderPage', () => {
 
     expect(header).toHaveAttribute('inert');
   });
+
+  it('supports Space, Shift+Space, j, and k keyboard shortcuts in paged mode', async () => {
+    const client = createMockClient({
+      getSeries: vi.fn().mockResolvedValue(mangaSeries),
+      getPreferences: vi.fn().mockResolvedValue({
+        ...DEFAULT_READER_PREFERENCES,
+        readingMode: 'single-page',
+        direction: 'rtl',
+      }),
+      getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+    });
+
+    renderReader(client, '/read/mangadex/series-manga/ch-1');
+    await waitFor(() => {
+      expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: ' ' });
+    await waitFor(() => {
+      expect(screen.getByText(/2\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: 'j' });
+    await waitFor(() => {
+      expect(screen.getByText(/3\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: 'k' });
+    await waitFor(() => {
+      expect(screen.getByText(/2\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: ' ', shiftKey: true });
+    await waitFor(() => {
+      expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+    });
+  });
+
+  it('shows friendly 429 rate-limit message and Retry button when chapter pages fail', async () => {
+    const { ApiError } = await import('../../../src/client/api/client');
+    const user = userEvent.setup();
+    const getChapterPages = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(429, 'Too many requests', 12))
+      .mockResolvedValueOnce(ch1Pages);
+
+    const client = createMockClient({ getChapterPages });
+    renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/rate limit/i);
+    expect(alert).toHaveTextContent(/12/);
+
+    const retryBtn = screen.getByRole('button', { name: /retry/i });
+    await user.click(retryBtn);
+
+    const imgs = await screen.findAllByRole('img');
+    expect(imgs).toHaveLength(ch1Pages.pages.length);
+    expect(getChapterPages).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches remaining chapters when total exceeds 500', async () => {
+    const firstBatch: ChapterSummary[] = Array.from({ length: 500 }, (_, i) => ({
+      id: `ch-${i + 1}`,
+      sourceId: 'mangadex',
+      seriesId: 'series-manhwa',
+      chapterNumber: String(i + 1),
+      volume: null,
+      title: `Chapter ${i + 1}`,
+      language: 'en',
+      scanlationGroup: null,
+      publishedAt: null,
+      pageCount: 10,
+    }));
+    const secondBatch: ChapterSummary[] = [
+      {
+        id: 'ch-501',
+        sourceId: 'mangadex',
+        seriesId: 'series-manhwa',
+        chapterNumber: '501',
+        volume: null,
+        title: 'Chapter 501',
+        language: 'en',
+        scanlationGroup: null,
+        publishedAt: null,
+        pageCount: 10,
+      },
+    ];
+
+    const getChapters = vi
+      .fn()
+      .mockResolvedValueOnce({ chapters: firstBatch, total: 501 })
+      .mockResolvedValueOnce({ chapters: secondBatch, total: 501 });
+
+    const client = createMockClient({ getChapters });
+    renderReader(client, '/read/mangadex/series-manhwa/ch-500');
+
+    await screen.findAllByRole('img');
+    await waitFor(() => {
+      expect(getChapters).toHaveBeenCalledTimes(2);
+    });
+    expect(getChapters).toHaveBeenNthCalledWith(2, 'mangadex', 'series-manhwa', {
+      lang: 'en',
+      order: 'asc',
+      limit: 500,
+      offset: 500,
+    });
+    expect(
+      await screen.findByRole('link', { name: /next chapter/i }),
+    ).toHaveAttribute('href', '/read/mangadex/series-manhwa/ch-501');
+  });
+
+  it('supports left/right edge tap zones in paged RTL mode and center tap toggles toolbar', async () => {
+    const client = createMockClient({
+      getSeries: vi.fn().mockResolvedValue(mangaSeries),
+      getPreferences: vi.fn().mockResolvedValue({
+        ...DEFAULT_READER_PREFERENCES,
+        readingMode: 'single-page',
+        direction: 'rtl',
+      }),
+      getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+    });
+
+    const { container } = renderReader(client, '/read/mangadex/series-manga/ch-1');
+    await waitFor(() => {
+      expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    const spread = container.querySelector('.reader-paged__spread') as HTMLElement;
+    vi.spyOn(spread, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 600,
+      width: 400,
+      height: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Left edge (x=50 < 25% of 400) -> next page in RTL
+    fireEvent.click(spread, { clientX: 50 });
+    await waitFor(() => {
+      expect(screen.getByText(/2\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    // Right edge (x=350 > 75% of 400) -> prev page in RTL
+    fireEvent.click(spread, { clientX: 350 });
+    await waitFor(() => {
+      expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    // Center (x=200) -> toggles toolbar
+    const header = container.querySelector('header.reader-toolbar') as HTMLElement;
+    expect(header).not.toHaveAttribute('inert');
+    fireEvent.click(spread, { clientX: 200 });
+    expect(header).toHaveAttribute('inert');
+  });
 });

@@ -58,6 +58,9 @@ export function BrowsePage({
   const [error, setError] = useState<BrowseError | null>(null);
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
   const [retryToken, setRetryToken] = useState(0);
+  const [failedMode, setFailedMode] = useState<'initial' | 'load-more' | null>(
+    null,
+  );
 
   // Load sources and content-rating preferences on mount and when Settings change.
   useEffect(() => {
@@ -138,6 +141,8 @@ export function BrowsePage({
       .searchSeries(activeSourceId, buildSearchParams(0))
       .then((result) => {
         if (cancelled) return;
+        setError(null);
+        setFailedMode(null);
         setItems(result.items);
         setTotal(result.total);
         setOffset(result.offset + result.items.length);
@@ -163,6 +168,7 @@ export function BrowsePage({
             isRateLimit: false,
           });
         }
+        setFailedMode('initial');
         setLoading(false);
         setStatusAnnouncement('');
       });
@@ -177,14 +183,11 @@ export function BrowsePage({
     setSubmittedQuery(queryInput);
   };
 
-  const handleRetry = () => {
-    setRetryToken((n) => n + 1);
-  };
-
-  const handleLoadMore = async () => {
+  const handleLoadMore = useCallback(async () => {
     if (!activeSourceId || loadingMore) return;
     setLoadingMore(true);
     setError(null);
+    setFailedMode(null);
     try {
       const result = await client.searchSeries(
         activeSourceId,
@@ -211,15 +214,25 @@ export function BrowsePage({
           isRateLimit: false,
         });
       }
+      setFailedMode('load-more');
     } finally {
       setLoadingMore(false);
     }
+  }, [activeSourceId, loadingMore, client, buildSearchParams, offset]);
+
+  const handleRetry = () => {
+    if (failedMode === 'load-more') {
+      void handleLoadMore();
+      return;
+    }
+    setRetryToken((n) => n + 1);
   };
 
   const hasMore = items.length < total;
 
   return (
     <div className="page-stack">
+      <h1 className="sr-only">Browse Series</h1>
       <p className="sr-only" role="status">
         {statusAnnouncement}
       </p>

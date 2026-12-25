@@ -160,6 +160,7 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
 
       {!loading && !error && !isEmpty && (
         <>
+          <h1 className="sr-only">Koma Library</h1>
           {progress.length > 0 && (
             <section className="page-section" aria-labelledby="continue-heading">
               <div className="section-header">
@@ -183,9 +184,9 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
 
           <section className="page-section" aria-labelledby="library-heading">
             <div className="section-header">
-              <h1 id="library-heading" className="section-title">
+              <h2 id="library-heading" className="section-title">
                 Library
-              </h1>
+              </h2>
               <div
                 className="filter-pills"
                 role="tablist"

@@ -205,4 +205,57 @@ describe('BrowsePage', () => {
     expect(await screen.findByText('Solo Leveling')).toBeInTheDocument();
     expect(searchSeries).toHaveBeenCalledTimes(2);
   });
+
+  it('retries from the current offset when Retry is clicked after a failed Load More', async () => {
+    const user = userEvent.setup();
+    const extraItem: SeriesSummary = {
+      sourceId: 'mangadex',
+      id: 'series-4',
+      title: 'Omniscient Reader',
+      coverUrl: null,
+      status: 'ongoing',
+      contentType: 'manhwa',
+      tags: ['Action'],
+      year: 2020,
+    };
+
+    const searchSeries = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: sampleSeries,
+        total: 4,
+        offset: 0,
+        limit: 24,
+      })
+      .mockRejectedValueOnce(new ApiError(429, 'Rate limit exceeded', 5))
+      .mockResolvedValueOnce({
+        items: [extraItem],
+        total: 4,
+        offset: 3,
+        limit: 24,
+      });
+
+    const client = createMockClient({ searchSeries });
+
+    render(
+      <MemoryRouter>
+        <BrowsePage client={client} />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Solo Leveling');
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /load more/i }));
+    expect(await screen.findByText(/rate limit/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByText('Omniscient Reader')).toBeInTheDocument();
+    expect(screen.getByText('Solo Leveling')).toBeInTheDocument();
+    expect(searchSeries).toHaveBeenNthCalledWith(
+      3,
+      'mangadex',
+      expect.objectContaining({ offset: 3 }),
+    );
+  });
 });

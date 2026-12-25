@@ -89,6 +89,7 @@ export function App({ client = apiClient }: AppProps) {
   }, [client, settingsOpen]);
 
   const handleLanguageChange = async (preferredLanguage: string) => {
+    const previousPrefs = prefs;
     setPrefs((prev) => ({ ...prev, preferredLanguage }));
     setPrefsError(null);
     try {
@@ -96,6 +97,7 @@ export function App({ client = apiClient }: AppProps) {
       setPrefs(saved);
       setPrefsRevision((n) => n + 1);
     } catch (err: unknown) {
+      setPrefs(previousPrefs);
       setPrefsError(
         err instanceof Error ? err.message : 'Failed to save language.',
       );
@@ -103,6 +105,7 @@ export function App({ client = apiClient }: AppProps) {
   };
 
   const handleRatingToggle = async (rating: ContentRating) => {
+    const previousPrefs = prefs;
     const exists = prefs.contentRatings.includes(rating);
     const nextRatings = exists
       ? prefs.contentRatings.filter((r) => r !== rating)
@@ -121,6 +124,7 @@ export function App({ client = apiClient }: AppProps) {
       setPrefs(saved);
       setPrefsRevision((n) => n + 1);
     } catch (err: unknown) {
+      setPrefs(previousPrefs);
       setPrefsError(
         err instanceof Error ? err.message : 'Failed to save content ratings.',
       );
