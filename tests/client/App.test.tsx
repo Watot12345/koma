@@ -85,4 +85,32 @@ describe('App Settings modal', () => {
       expect(eroticaCheckbox).not.toBeChecked();
     });
   });
+
+  it('renders a single Primary nav landmark with icons and aria-current="page" on active route', async () => {
+    const client = createMockClient();
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App client={client} />
+      </MemoryRouter>,
+    );
+
+    const navs = screen.getAllByRole('navigation', { name: /primary/i });
+    expect(navs).toHaveLength(1);
+    const nav = navs[0];
+
+    const libraryLink = nav.querySelector('a[href="/"]');
+    const browseLink = nav.querySelector('a[href="/browse"]');
+    expect(libraryLink).not.toBeNull();
+    expect(browseLink).not.toBeNull();
+    expect(libraryLink?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(browseLink?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(libraryLink).toHaveAttribute('aria-current', 'page');
+    expect(browseLink).not.toHaveAttribute('aria-current');
+
+    const user = userEvent.setup();
+    await user.click(browseLink!);
+    expect(browseLink).toHaveAttribute('aria-current', 'page');
+    expect(libraryLink).not.toHaveAttribute('aria-current');
+  });
 });

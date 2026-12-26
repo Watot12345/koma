@@ -821,4 +821,38 @@ describe('ReaderPage', () => {
     fireEvent.click(spread, { clientX: 200 });
     expect(header).toHaveAttribute('inert');
   });
+
+  it('renders thumb-reachable bottom reader controls nav synchronized with toolbar inert state', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+    await screen.findAllByRole('img');
+
+    const header = container.querySelector('header.reader-toolbar') as HTMLElement;
+    const bottomBar = screen.getByRole('navigation', {
+      name: /reader controls/i,
+    });
+    expect(bottomBar).toHaveClass('reader-bottom-bar');
+    expect(within(bottomBar).getByRole('button', { name: /^chapters$/i })).toBeInTheDocument();
+    expect(within(bottomBar).getByRole('button', { name: /^settings$/i })).toBeInTheDocument();
+    expect(within(bottomBar).getByText(/prev ch\./i)).toBeInTheDocument();
+    expect(within(bottomBar).getByText(/next ch\./i)).toBeInTheDocument();
+
+    // Clicking inside bottom bar must NOT hide the toolbar/bottom bar
+    await user.click(bottomBar);
+    expect(header).not.toHaveAttribute('inert');
+    expect(bottomBar).not.toHaveAttribute('inert');
+
+    // Clicking reader stage hides BOTH header and bottom bar
+    const stage = container.querySelector('.reader-stage') as HTMLElement;
+    await user.click(stage);
+    expect(header).toHaveAttribute('inert');
+    expect(bottomBar).toHaveAttribute('inert');
+
+    // Clicking reader stage again restores BOTH header and bottom bar
+    await user.click(stage);
+    expect(header).not.toHaveAttribute('inert');
+    expect(bottomBar).not.toHaveAttribute('inert');
+  });
 });

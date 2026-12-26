@@ -634,20 +634,6 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
               {pageCounterText}
             </span>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => setChaptersOpen(true)}
-          >
-            Chapters
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => setSettingsOpen(true)}
-          >
-            Settings
-          </button>
         </div>
       </header>
 
@@ -655,7 +641,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         className="reader-stage"
         onClick={(event) => {
           const target = event.target as HTMLElement;
-          if (target.closest('button, a, dialog')) {
+          if (target.closest('button, a, dialog, nav')) {
             return;
           }
           setToolbarVisible((prev) => !prev);
@@ -875,6 +861,66 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
           </button>
         )}
       </footer>
+
+      <nav
+        className={
+          toolbarVisible
+            ? 'reader-bottom-bar'
+            : 'reader-bottom-bar reader-bottom-bar--hidden'
+        }
+        aria-label="Reader controls"
+        inert={!toolbarVisible}
+      >
+        {prevChapter && sourceId && seriesId ? (
+          <Link
+            to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(prevChapter.id)}`}
+            className="btn btn-ghost reader-bottom-bar__control"
+          >
+            Prev Ch.
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-ghost reader-bottom-bar__control"
+            disabled
+          >
+            Prev Ch.
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="btn btn-ghost reader-bottom-bar__control"
+          onClick={() => setChaptersOpen(true)}
+        >
+          Chapters
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-ghost reader-bottom-bar__control"
+          onClick={() => setSettingsOpen(true)}
+        >
+          Settings
+        </button>
+
+        {nextChapter && sourceId && seriesId ? (
+          <Link
+            to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(nextChapter.id)}`}
+            className="btn btn-ghost reader-bottom-bar__control"
+          >
+            Next Ch.
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-ghost reader-bottom-bar__control"
+            disabled
+          >
+            Next Ch.
+          </button>
+        )}
+      </nav>
 
       <ModalDialog
         open={settingsOpen}

@@ -168,7 +168,7 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
                   Continue Reading
                 </h2>
               </div>
-              <div className="series-grid">
+              <div className="series-grid continue-strip">
                 {progress.map((item, index) => (
                   <SeriesCard
                     key={`${item.sourceId}:${item.seriesId}`}

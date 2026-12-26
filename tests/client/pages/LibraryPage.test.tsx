@@ -163,6 +163,9 @@ describe('LibraryPage', () => {
     });
     const continueSection = continueHeading.closest('section')!;
     expect(
+      continueSection.querySelector('.continue-strip'),
+    ).not.toBeNull();
+    expect(
       within(continueSection).getByText('Omniscient Reader'),
     ).toBeInTheDocument();
     expect(
