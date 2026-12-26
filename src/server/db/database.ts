@@ -61,9 +61,19 @@ export function createDatabase(dbPath: string): Database.Database {
       fit_mode TEXT NOT NULL,
       max_width_px INTEGER NOT NULL,
       preferred_language TEXT NOT NULL,
-      content_ratings TEXT NOT NULL
+      content_ratings TEXT NOT NULL,
+      reader_background TEXT NOT NULL DEFAULT 'default'
     );
   `);
+
+  const prefColumns = db
+    .prepare(`PRAGMA table_info(reader_preferences)`)
+    .all() as Array<{ name: string }>;
+  if (!prefColumns.some((col) => col.name === 'reader_background')) {
+    db.exec(
+      `ALTER TABLE reader_preferences ADD COLUMN reader_background TEXT NOT NULL DEFAULT 'default'`,
+    );
+  }
 
   return db;
 }

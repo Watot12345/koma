@@ -6,6 +6,7 @@ export interface SeriesCardProps {
   isPriority?: boolean;
   statusBadge?: LibraryStatus;
   subtitle?: string;
+  progressRatio?: number;
   to: string;
 }
 
@@ -22,8 +23,14 @@ export function SeriesCard({
   isPriority = false,
   statusBadge,
   subtitle,
+  progressRatio,
   to,
 }: SeriesCardProps) {
+  const clampedProgress =
+    typeof progressRatio === 'number' && Number.isFinite(progressRatio) && progressRatio > 0
+      ? Math.min(1, Math.max(0, progressRatio))
+      : null;
+
   return (
     <Link to={to} className="card series-card">
       <div className="series-card__media">
@@ -52,6 +59,14 @@ export function SeriesCard({
             </span>
           )}
         </div>
+        {clampedProgress !== null && (
+          <div className="series-card__progress" aria-hidden="true">
+            <div
+              className="series-card__progress-fill"
+              style={{ transform: `scaleX(${clampedProgress})` }}
+            />
+          </div>
+        )}
       </div>
       <div className="series-card__body">
         <h3 className="series-card__title">{series.title}</h3>

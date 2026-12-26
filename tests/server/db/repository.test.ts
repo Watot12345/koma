@@ -209,6 +209,7 @@ describe('LibraryRepository', () => {
       maxWidthPx: 1200,
       preferredLanguage: 'ja',
       contentRatings: ['safe', 'suggestive', 'erotica'],
+      readerBackground: 'oled',
     };
 
     const saved = repo.savePreferences(custom);
@@ -220,8 +221,50 @@ describe('LibraryRepository', () => {
       ...custom,
       readingMode: 'long-strip',
       contentRatings: ['safe'],
+      readerBackground: 'sepia',
     };
     repo.savePreferences(updated);
     expect(repo.getPreferences()).toEqual(updated);
+  });
+
+  it('migrates an existing reader_preferences table lacking reader_background', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const Database = (await import('better-sqlite3')).default;
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koma-migrate-'));
+    const tmpDbPath = path.join(tmpDir, 'legacy.db');
+    try {
+      const legacyDb = new Database(tmpDbPath);
+      legacyDb.exec(`
+        CREATE TABLE reader_preferences (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          reading_mode TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          fit_mode TEXT NOT NULL,
+          max_width_px INTEGER NOT NULL,
+          preferred_language TEXT NOT NULL,
+          content_ratings TEXT NOT NULL
+        );
+        INSERT INTO reader_preferences VALUES (1, 'long-strip', 'ltr', 'width', 900, 'en', '["safe"]');
+      `);
+      legacyDb.close();
+
+      const migratedDb = createDatabase(tmpDbPath);
+      const migratedRepo = new LibraryRepository(migratedDb);
+      expect(migratedRepo.getPreferences()).toEqual({
+        readingMode: 'long-strip',
+        direction: 'ltr',
+        fitMode: 'width',
+        maxWidthPx: 900,
+        preferredLanguage: 'en',
+        contentRatings: ['safe'],
+        readerBackground: 'default',
+      });
+      migratedDb.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -31,11 +31,23 @@ export function isAllowedImageUrl(
     return false;
   }
 
-  if (parsed.protocol !== 'https:') {
+  if (parsed.username !== '' || parsed.password !== '') {
     return false;
   }
 
-  if (parsed.username !== '' || parsed.password !== '') {
+  const parsedOrigin = parsed.origin.toLowerCase();
+  const hasExplicitOriginMatch = allowedHosts.some((rawPattern) => {
+    const pattern = rawPattern.trim().toLowerCase();
+    if (!pattern.startsWith('http://') && !pattern.startsWith('https://')) {
+      return false;
+    }
+    return parsedOrigin === pattern;
+  });
+  if (hasExplicitOriginMatch) {
+    return true;
+  }
+
+  if (parsed.protocol !== 'https:') {
     return false;
   }
 
@@ -50,7 +62,11 @@ export function isAllowedImageUrl(
 
   return allowedHosts.some((rawPattern) => {
     const pattern = rawPattern.trim().toLowerCase();
-    if (!pattern) {
+    if (
+      !pattern ||
+      pattern.startsWith('http://') ||
+      pattern.startsWith('https://')
+    ) {
       return false;
     }
 

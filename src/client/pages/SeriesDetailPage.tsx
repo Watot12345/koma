@@ -104,6 +104,7 @@ export function SeriesDetailPage({
     () => new Set(),
   );
   const [sortOrder, setSortOrder] = useState<ChapterSortOrder>('asc');
+  const [hideExternal, setHideExternal] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -221,9 +222,22 @@ export function SeriesDetailPage({
     loadingMoreChapters,
   ]);
 
+  const externalCount = useMemo(
+    () => chapters.filter((ch) => ch.pageCount === 0).length,
+    [chapters],
+  );
+
+  const visibleChapters = useMemo(
+    () =>
+      hideExternal
+        ? chapters.filter((ch) => ch.pageCount > 0)
+        : chapters,
+    [chapters, hideExternal],
+  );
+
   const sortedChapters = useMemo(
-    () => sortChapters(chapters, sortOrder),
-    [chapters, sortOrder],
+    () => sortChapters(visibleChapters, sortOrder),
+    [visibleChapters, sortOrder],
   );
 
   const firstChapter = useMemo(
@@ -523,19 +537,31 @@ export function SeriesDetailPage({
               <h2 id="chapters-heading" className="section-title tabular-nums">
                 Chapters ({chapters.length})
               </h2>
-              {chapters.length > 1 && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() =>
-                    setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-                  }
-                >
-                  {sortOrder === 'asc'
-                    ? 'Sort: Ascending'
-                    : 'Sort: Descending'}
-                </button>
-              )}
+              <div className="chapter-controls">
+                {externalCount > 0 && (
+                  <button
+                    type="button"
+                    className="pill"
+                    aria-pressed={hideExternal}
+                    onClick={() => setHideExternal((prev) => !prev)}
+                  >
+                    Hide external ({externalCount})
+                  </button>
+                )}
+                {chapters.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                    }
+                  >
+                    {sortOrder === 'asc'
+                      ? 'Sort: Ascending'
+                      : 'Sort: Descending'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {sortedChapters.length === 0 ? (
@@ -583,6 +609,11 @@ export function SeriesDetailPage({
                             {isCurrent && (
                               <span className="badge chapter-row__current">
                                 Current
+                              </span>
+                            )}
+                            {chapter.pageCount === 0 && (
+                              <span className="badge series-hero__meta-badge">
+                                External
                               </span>
                             )}
                           </div>

@@ -855,4 +855,78 @@ describe('ReaderPage', () => {
     expect(header).not.toHaveAttribute('inert');
     expect(bottomBar).not.toHaveAttribute('inert');
   });
+
+  it('updates readerBackground canvas theme to OLED Black and Sepia from Reader Settings', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient({
+      updatePreferences: vi.fn().mockImplementation(async (partial) => ({
+        ...DEFAULT_READER_PREFERENCES,
+        ...partial,
+      })),
+    });
+
+    const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+    await screen.findAllByRole('img');
+
+    const readerPage = container.querySelector('.reader-page') as HTMLElement;
+    expect(readerPage).toHaveAttribute('data-reader-bg', 'default');
+
+    await user.click(screen.getByRole('button', { name: /^settings$/i }));
+    const settingsDialog = screen.getByRole('dialog', {
+      name: /reader settings/i,
+    });
+
+    await user.click(
+      within(settingsDialog).getByRole('button', { name: /oled black/i }),
+    );
+    expect(client.updatePreferences).toHaveBeenCalledWith({
+      readerBackground: 'oled',
+    });
+    await waitFor(() => {
+      expect(readerPage).toHaveAttribute('data-reader-bg', 'oled');
+    });
+
+    await user.click(
+      within(settingsDialog).getByRole('button', { name: /^sepia$/i }),
+    );
+    expect(client.updatePreferences).toHaveBeenCalledWith({
+      readerBackground: 'sepia',
+    });
+    await waitFor(() => {
+      expect(readerPage).toHaveAttribute('data-reader-bg', 'sepia');
+    });
+  });
+
+  it('renders a Jump to page range scrubber in paged mode that jumps to the selected page', async () => {
+    const client = createMockClient({
+      getSeries: vi.fn().mockResolvedValue(mangaSeries),
+      getPreferences: vi.fn().mockResolvedValue({
+        ...DEFAULT_READER_PREFERENCES,
+        readingMode: 'single-page',
+        direction: 'rtl',
+      }),
+      getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+    });
+
+    renderReader(client, '/read/mangadex/series-manga/ch-1');
+    await waitFor(() => {
+      expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    const bottomBar = screen.getByRole('navigation', {
+      name: /reader controls/i,
+    });
+    const scrubber = within(bottomBar).getByRole('slider', {
+      name: /jump to page/i,
+    });
+    fireEvent.change(scrubber, { target: { value: '3' } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/3\s*\/\s*4/)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('img')).toHaveAttribute(
+      'src',
+      ch1Pages.pages[2].imageUrl,
+    );
+  });
 });

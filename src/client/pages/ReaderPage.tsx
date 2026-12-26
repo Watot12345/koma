@@ -13,6 +13,7 @@ import {
   type ChapterPage,
   type ChapterSummary,
   type FitMode,
+  type ReaderBackground,
   type ReaderPreferences,
   type ReadingDirection,
   type ReadingMode,
@@ -53,6 +54,15 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
+];
+
+const READER_BG_OPTIONS: readonly {
+  value: ReaderBackground;
+  label: string;
+}[] = [
+  { value: 'default', label: 'Default' },
+  { value: 'oled', label: 'OLED Black' },
+  { value: 'sepia', label: 'Sepia' },
 ];
 
 function formatChapterLabel(
@@ -587,7 +597,11 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const canGoNextPage = currentPageIndex + pageStep < pages.length;
 
   return (
-    <div className="reader-page" style={readerStyle}>
+    <div
+      className="reader-page"
+      data-reader-bg={prefs.readerBackground}
+      style={readerStyle}
+    >
       <div
         ref={progressBarRef}
         className={
@@ -871,55 +885,80 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         aria-label="Reader controls"
         inert={!toolbarVisible}
       >
-        {prevChapter && sourceId && seriesId ? (
-          <Link
-            to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(prevChapter.id)}`}
-            className="btn btn-ghost reader-bottom-bar__control"
-          >
-            Prev Ch.
-          </Link>
-        ) : (
+        {!isLongStrip && pages.length > 1 && (
+          <div className="reader-bottom-bar__scrubber">
+            <input
+              type="range"
+              className="reader-scrubber"
+              min={1}
+              max={pages.length}
+              value={Math.min(pages.length, currentPageIndex + 1)}
+              aria-label="Jump to page"
+              onChange={(event) => {
+                const targetIndex = Number(event.target.value) - 1;
+                const clamped = Math.min(
+                  pages.length - 1,
+                  Math.max(0, targetIndex),
+                );
+                const aligned = isDoublePage
+                  ? clamped - (clamped % pageStep)
+                  : clamped;
+                setCurrentPageIndex(aligned);
+              }}
+            />
+          </div>
+        )}
+        <div className="reader-bottom-bar__actions">
+          {prevChapter && sourceId && seriesId ? (
+            <Link
+              to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(prevChapter.id)}`}
+              className="btn btn-ghost reader-bottom-bar__control"
+            >
+              Prev Ch.
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost reader-bottom-bar__control"
+              disabled
+            >
+              Prev Ch.
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-ghost reader-bottom-bar__control"
-            disabled
+            onClick={() => setChaptersOpen(true)}
           >
-            Prev Ch.
+            Chapters
           </button>
-        )}
 
-        <button
-          type="button"
-          className="btn btn-ghost reader-bottom-bar__control"
-          onClick={() => setChaptersOpen(true)}
-        >
-          Chapters
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-ghost reader-bottom-bar__control"
-          onClick={() => setSettingsOpen(true)}
-        >
-          Settings
-        </button>
-
-        {nextChapter && sourceId && seriesId ? (
-          <Link
-            to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(nextChapter.id)}`}
-            className="btn btn-ghost reader-bottom-bar__control"
-          >
-            Next Ch.
-          </Link>
-        ) : (
           <button
             type="button"
             className="btn btn-ghost reader-bottom-bar__control"
-            disabled
+            onClick={() => setSettingsOpen(true)}
           >
-            Next Ch.
+            Settings
           </button>
-        )}
+
+          {nextChapter && sourceId && seriesId ? (
+            <Link
+              to={`/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(nextChapter.id)}`}
+              className="btn btn-ghost reader-bottom-bar__control"
+            >
+              Next Ch.
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost reader-bottom-bar__control"
+              disabled
+            >
+              Next Ch.
+            </button>
+          )}
+        </div>
       </nav>
 
       <ModalDialog
@@ -958,6 +997,25 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                   aria-pressed={prefs.direction === option.value}
                   onClick={() =>
                     void handleUpdatePrefs({ direction: option.value })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="settings-group">
+            <legend className="settings-group__legend">Canvas</legend>
+            <div className="filter-pills" role="group" aria-label="Canvas">
+              {READER_BG_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="pill"
+                  aria-pressed={prefs.readerBackground === option.value}
+                  onClick={() =>
+                    void handleUpdatePrefs({ readerBackground: option.value })
                   }
                 >
                   {option.label}

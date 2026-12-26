@@ -175,6 +175,7 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
                     series={progressToSeriesSummary(item)}
                     isPriority={index < 2}
                     subtitle={formatProgressSubtitle(item)}
+                    progressRatio={item.scrollRatio}
                     to={`/read/${encodeURIComponent(item.sourceId)}/${encodeURIComponent(item.seriesId)}/${encodeURIComponent(item.chapterId)}`}
                   />
                 ))}

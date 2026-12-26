@@ -440,4 +440,43 @@ describe('SeriesDetailPage', () => {
       screen.queryByRole('button', { name: /load more chapters/i }),
     ).toBeNull();
   });
+
+  it('badges external 0-page chapters and filters them when toggling Hide external', async () => {
+    const user = userEvent.setup();
+    const externalChapter: ChapterSummary = {
+      id: 'ch-ext',
+      sourceId: 'mangadex',
+      seriesId: 'series-1',
+      chapterNumber: '5',
+      volume: '1',
+      title: 'Official Release',
+      language: 'en',
+      scanlationGroup: null,
+      publishedAt: '2024-02-01T00:00:00.000Z',
+      pageCount: 0,
+    };
+
+    const client = createMockClient({
+      getChapters: vi.fn().mockResolvedValue({
+        chapters: [...sampleChapters.slice(0, 2), externalChapter],
+        total: 3,
+      }),
+    });
+
+    renderPage(client);
+    await screen.findByRole('heading', { level: 1, name: 'Solo Leveling' });
+
+    const list = screen.getByRole('list', { name: /chapters/i });
+    const extRow = within(list).getByRole('link', { name: /Official Release/i }).closest('li')!;
+    expect(within(extRow).getByText(/^external$/i)).toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: /hide external/i });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(within(list).queryByText(/Official Release/i)).toBeNull();
+    expect(within(list).getByText(/Ch\. 1/)).toBeInTheDocument();
+    expect(within(list).getByText(/Ch\. 2/)).toBeInTheDocument();
+  });
 });

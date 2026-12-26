@@ -4,6 +4,7 @@ import type {
   ContentType,
   FitMode,
   LibraryStatus,
+  ReaderBackground,
   ReaderPreferences,
   ReadingDirection,
   ReadingMode,
@@ -50,6 +51,12 @@ const READING_DIRECTIONS = new Set<ReadingDirection>(['auto', 'ltr', 'rtl']);
 
 const FIT_MODES = new Set<FitMode>(['width', 'height', 'original']);
 
+const READER_BACKGROUNDS = new Set<ReaderBackground>([
+  'default',
+  'oled',
+  'sepia',
+]);
+
 const CONTENT_RATINGS = new Set<ContentRating>([
   'safe',
   'suggestive',
@@ -82,6 +89,13 @@ function isReadingDirection(value: unknown): value is ReadingDirection {
 
 function isFitMode(value: unknown): value is FitMode {
   return typeof value === 'string' && FIT_MODES.has(value as FitMode);
+}
+
+function isReaderBackground(value: unknown): value is ReaderBackground {
+  return (
+    typeof value === 'string' &&
+    READER_BACKGROUNDS.has(value as ReaderBackground)
+  );
 }
 
 function isContentRating(value: unknown): value is ContentRating {
@@ -602,6 +616,14 @@ export function createApp(deps: CreateAppDeps): Hono {
       contentRatings = [...body.contentRatings];
     }
 
+    let readerBackground: ReaderBackground = current.readerBackground;
+    if (body.readerBackground !== undefined) {
+      if (!isReaderBackground(body.readerBackground)) {
+        return c.json({ error: 'Invalid readerBackground' }, 400);
+      }
+      readerBackground = body.readerBackground;
+    }
+
     const nextPrefs: ReaderPreferences = {
       readingMode,
       direction,
@@ -609,6 +631,7 @@ export function createApp(deps: CreateAppDeps): Hono {
       maxWidthPx,
       preferredLanguage,
       contentRatings,
+      readerBackground,
     };
 
     const saved = repository.savePreferences(nextPrefs);

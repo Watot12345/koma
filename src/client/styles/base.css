@@ -552,6 +552,21 @@ a {
   border-color: var(--border-subtle);
 }
 
+.series-card__progress {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  block-size: 3px;
+  background-color: rgb(0 0 0 / 0.45);
+}
+
+.series-card__progress-fill {
+  inline-size: 100%;
+  block-size: 100%;
+  background-color: var(--accent-brand);
+  transform-origin: 0 50%;
+}
+
 .series-card__body {
   display: flex;
   flex-direction: column;
@@ -831,6 +846,13 @@ a {
 
 .series-hero__library-controls {
   display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chapter-controls {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);

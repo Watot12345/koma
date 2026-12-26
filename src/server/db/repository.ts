@@ -7,6 +7,7 @@ import {
   type LibraryEntry,
   type LibraryStatus,
   type ReadChapter,
+  type ReaderBackground,
   type ReaderPreferences,
   type ReadingDirection,
   type ReadingMode,
@@ -52,6 +53,7 @@ interface PreferencesRow {
   max_width_px: number;
   preferred_language: string;
   content_ratings: string;
+  reader_background: ReaderBackground;
 }
 
 function mapLibraryRow(row: LibraryRow): LibraryEntry {
@@ -99,6 +101,7 @@ function mapPreferencesRow(row: PreferencesRow): ReaderPreferences {
     maxWidthPx: row.max_width_px,
     preferredLanguage: row.preferred_language,
     contentRatings: JSON.parse(row.content_ratings) as ContentRating[],
+    readerBackground: row.reader_background ?? 'default',
   };
 }
 
@@ -313,7 +316,7 @@ export class LibraryRepository {
     const row = this.db
       .prepare(
         `SELECT id, reading_mode, direction, fit_mode, max_width_px,
-                preferred_language, content_ratings
+                preferred_language, content_ratings, reader_background
          FROM reader_preferences
          WHERE id = 1`,
       )
@@ -334,17 +337,18 @@ export class LibraryRepository {
       .prepare(
         `INSERT INTO reader_preferences (
            id, reading_mode, direction, fit_mode, max_width_px,
-           preferred_language, content_ratings
-         ) VALUES (1, ?, ?, ?, ?, ?, ?)
+           preferred_language, content_ratings, reader_background
+         ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
            reading_mode = excluded.reading_mode,
            direction = excluded.direction,
            fit_mode = excluded.fit_mode,
            max_width_px = excluded.max_width_px,
            preferred_language = excluded.preferred_language,
-           content_ratings = excluded.content_ratings
+           content_ratings = excluded.content_ratings,
+           reader_background = excluded.reader_background
          RETURNING id, reading_mode, direction, fit_mode, max_width_px,
-                   preferred_language, content_ratings`,
+                   preferred_language, content_ratings, reader_background`,
       )
       .get(
         prefs.readingMode,
@@ -353,6 +357,7 @@ export class LibraryRepository {
         prefs.maxWidthPx,
         prefs.preferredLanguage,
         JSON.stringify(prefs.contentRatings),
+        prefs.readerBackground,
       ) as PreferencesRow;
 
     return mapPreferencesRow(row);

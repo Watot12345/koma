@@ -83,4 +83,27 @@ describe('SeriesCard', () => {
     expect(screen.queryByRole('img')).toBeNull();
     expect(screen.getByText('Solo Leveling')).toBeInTheDocument();
   });
+
+  it('renders a progress bar fill when progressRatio is provided and omits it otherwise', () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <SeriesCard
+          series={sampleSeries}
+          progressRatio={0.65}
+          to="/read/mangadex/series-1/ch-1"
+        />
+      </MemoryRouter>,
+    );
+
+    const fill = container.querySelector('.series-card__progress-fill') as HTMLElement | null;
+    expect(fill).not.toBeNull();
+    expect(fill?.style.transform).toBe('scaleX(0.65)');
+
+    rerender(
+      <MemoryRouter>
+        <SeriesCard series={sampleSeries} to="/series/mangadex/series-1" />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector('.series-card__progress-fill')).toBeNull();
+  });
 });

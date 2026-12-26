@@ -489,6 +489,7 @@ describe('Hono REST API (createApp)', () => {
           maxWidthPx: 1100,
           preferredLanguage: 'ja',
           contentRatings: ['safe'],
+          readerBackground: 'oled',
         }),
       });
       expect(updated.status).toBe(200);
@@ -499,11 +500,27 @@ describe('Hono REST API (createApp)', () => {
         maxWidthPx: 1100,
         preferredLanguage: 'ja',
         contentRatings: ['safe'],
+        readerBackground: 'oled',
       });
 
       const persisted = await app.request('/api/preferences');
       expect(persisted.status).toBe(200);
       expect((await persisted.json()).readingMode).toBe('single-page');
+
+      const sepiaRes = await app.request('/api/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ readerBackground: 'sepia' }),
+      });
+      expect(sepiaRes.status).toBe(200);
+      expect((await sepiaRes.json()).readerBackground).toBe('sepia');
+
+      const invalidBg = await app.request('/api/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ readerBackground: 'neon' }),
+      });
+      expect(invalidBg.status).toBe(400);
 
       const invalidMode = await app.request('/api/preferences', {
         method: 'PUT',

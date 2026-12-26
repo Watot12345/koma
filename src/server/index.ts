@@ -6,6 +6,7 @@ import { createApp } from './app';
 import { createDatabase } from './db/database';
 import { LibraryRepository } from './db/repository';
 import { MangaDexAdapter } from './sources/mangadex';
+import { SuwayomiAdapter } from './sources/suwayomi';
 import { SourceRegistry } from './sources/types';
 
 const dataDir = path.resolve(process.cwd(), 'data');
@@ -17,6 +18,13 @@ const repository = new LibraryRepository(db);
 
 const registry = new SourceRegistry();
 registry.register(new MangaDexAdapter());
+
+const suwayomiUrl = process.env.SUWAYOMI_URL?.trim();
+if (suwayomiUrl) {
+  registry.register(
+    new SuwayomiAdapter(suwayomiUrl, fetch, process.env.SUWAYOMI_AUTH),
+  );
+}
 
 const app = createApp({ repository, registry });
 

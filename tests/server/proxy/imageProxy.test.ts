@@ -85,6 +85,37 @@ describe('isAllowedImageUrl', () => {
       expect(isAllowedImageUrl(url, TEST_ALLOWED_HOSTS), url).toBe(false);
     }
   });
+
+  it('allows an exact configured HTTP origin while rejecting other ports, hosts, or userinfo', () => {
+    const trustedOrigins = ['http://127.0.0.1:4567'] as const;
+
+    expect(
+      isAllowedImageUrl(
+        'http://127.0.0.1:4567/api/v1/manga/1/thumbnail',
+        trustedOrigins,
+      ),
+    ).toBe(true);
+
+    expect(
+      isAllowedImageUrl('http://127.0.0.1:4568/a.jpg', trustedOrigins),
+    ).toBe(false);
+    expect(
+      isAllowedImageUrl('http://localhost:4567/a.jpg', trustedOrigins),
+    ).toBe(false);
+    expect(
+      isAllowedImageUrl('http://user@127.0.0.1:4567/a.jpg', trustedOrigins),
+    ).toBe(false);
+    expect(
+      isAllowedImageUrl('https://127.0.0.1:4567/a.jpg', trustedOrigins),
+    ).toBe(false);
+    // Hostname-only entries remain strictly HTTPS + port 443
+    expect(
+      isAllowedImageUrl(
+        'http://uploads.mangadex.org/a.jpg',
+        TEST_ALLOWED_HOSTS,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('createImageProxyHandler', () => {

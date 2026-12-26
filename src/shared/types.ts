@@ -13,6 +13,8 @@ export type ReadingDirection = 'auto' | 'ltr' | 'rtl';
 
 export type FitMode = 'width' | 'height' | 'original';
 
+export type ReaderBackground = 'default' | 'oled' | 'sepia';
+
 export type ContentRating = 'safe' | 'suggestive' | 'erotica' | 'pornographic';
 
 export interface SeriesSummary {
@@ -95,6 +97,7 @@ export interface ReaderPreferences {
   maxWidthPx: number;
   preferredLanguage: string;
   contentRatings: ContentRating[];
+  readerBackground: ReaderBackground;
 }
 
 export interface SearchParams {
@@ -126,4 +129,5 @@ export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   maxWidthPx: 900,
   preferredLanguage: 'en',
   contentRatings: ['safe', 'suggestive'],
+  readerBackground: 'default',
 };
