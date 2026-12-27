@@ -51,13 +51,15 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const port = Number(process.env.PORT ?? 3001);
+const hostname = process.env.HOST?.trim() || '0.0.0.0';
 
 serve(
   {
     fetch: app.fetch,
     port,
+    hostname,
   },
   (info) => {
-    console.log(`Koma server listening on http://localhost:${info.port}`);
+    console.log(`Koma server listening on http://${hostname}:${info.port}`);
   },
 );

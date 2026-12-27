@@ -10,6 +10,10 @@ const readerCss = fs.readFileSync(
   path.resolve(process.cwd(), 'src/client/styles/reader.css'),
   'utf8',
 );
+const tokensCss = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/client/styles/tokens.css'),
+  'utf8',
+);
 
 describe('Beta test CSS regression guards', () => {
   it('keeps backdrop-filter off .app-header so fixed mobile .app-nav anchors to the viewport bottom', () => {
@@ -38,5 +42,14 @@ describe('Beta test CSS regression guards', () => {
     expect(baseCss).toMatch(
       /\.series-card__badges\s+\.badge--manhwa\s*\{[^}]*background-color\s*:\s*#/,
     );
+  });
+
+  it('uses fluid clamp() typography tokens for headings and @container rules for adaptive series cards', () => {
+    expect(tokensCss).toMatch(/--text-xl:\s*clamp\(/);
+    expect(tokensCss).toMatch(/--text-2xl:\s*clamp\(/);
+    expect(baseCss).toMatch(/\.series-card\s*\{[^}]*container-type:\s*inline-size/);
+    expect(baseCss).toMatch(/@container\s*\(/);
+    expect(baseCss).toMatch(/\.series-grid--compact\s*\{/);
+    expect(baseCss).toMatch(/\.series-grid--list\s*\{/);
   });
 });

@@ -65,6 +65,34 @@ const READER_BG_OPTIONS: readonly {
   { value: 'sepia', label: 'Sepia' },
 ];
 
+const AUTO_SCROLL_SPEED_KEY = 'koma-autoscroll-speed';
+const READER_DIMMER_KEY = 'koma-reader-dimmer';
+
+function readStoredNumber(
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, parsed));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredNumber(key: string, value: number): void {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function formatChapterLabel(
   chapter: Pick<ChapterSummary, 'chapterNumber'>,
 ): string {
@@ -122,6 +150,13 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [autoScrollActive, setAutoScrollActive] = useState(false);
+  const [autoScrollSpeed, setAutoScrollSpeed] = useState(() =>
+    readStoredNumber(AUTO_SCROLL_SPEED_KEY, 2, 1, 5),
+  );
+  const [dimmerPercent, setDimmerPercent] = useState(() =>
+    readStoredNumber(READER_DIMMER_KEY, 0, 0, 60),
+  );
   const [pagesRetryToken, setPagesRetryToken] = useState(0);
   const [metaRetryToken, setMetaRetryToken] = useState(0);
 
@@ -217,6 +252,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     window.scrollTo(0, 0);
     markedReadRef.current = false;
     restoredChapterRef.current = null;
+    setAutoScrollActive(false);
     setPages([]);
     setFailedPanels({});
     setRetryCounts({});
@@ -446,6 +482,94 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     setCurrentPageIndex((prev) => Math.max(0, prev - pageStep));
   }, [pageStep]);
 
+  // Preload next 2 upcoming pages in paged mode
+  useEffect(() => {
+    if (isLongStrip || pages.length === 0) {
+      return;
+    }
+    const upcoming = pages.slice(
+      currentPageIndex + pageStep,
+      currentPageIndex + pageStep + 2,
+    );
+    for (const page of upcoming) {
+      const img = new Image();
+      img.src = page.imageUrl;
+    }
+  }, [isLongStrip, pages, currentPageIndex, pageStep]);
+
+  // Pause auto-scroll when modals open or chapter mode leaves long-strip
+  useEffect(() => {
+    if (settingsOpen || chaptersOpen || !isLongStrip) {
+      setAutoScrollActive(false);
+    }
+  }, [settingsOpen, chaptersOpen, isLongStrip]);
+
+  // Auto-scroll loop for hands-free long-strip reading
+  useEffect(() => {
+    if (!autoScrollActive || !isLongStrip || settingsOpen || chaptersOpen) {
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime: number | null = null;
+    let cancelled = false;
+    const speedPxPerSec = autoScrollSpeed * 45;
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      if (lastTime !== null) {
+        const dt = Math.min(0.25, Math.max(0, (now - lastTime) / 1000));
+        window.scrollBy(0, speedPxPerSec * dt);
+        const maxBottom = document.documentElement.scrollHeight - 2;
+        if (window.scrollY + window.innerHeight >= maxBottom) {
+          setAutoScrollActive(false);
+          return;
+        }
+      }
+      lastTime = now;
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAutoScrollActive(false);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [autoScrollActive, isLongStrip, settingsOpen, chaptersOpen, autoScrollSpeed]);
+
+  // Auto-hide reader bars on scroll down in long-strip mode and reveal on scroll up
+  useEffect(() => {
+    if (!isLongStrip || !isReaderReady || settingsOpen || chaptersOpen) {
+      return;
+    }
+
+    let lastScrollY = Math.max(0, window.scrollY);
+    const handleScroll = () => {
+      const currentY = Math.max(0, window.scrollY);
+      if (currentY - lastScrollY > 12 && currentY > 80) {
+        setToolbarVisible(false);
+        lastScrollY = currentY;
+      } else if (lastScrollY - currentY > 12 || currentY <= 24) {
+        setToolbarVisible(true);
+        lastScrollY = currentY;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [isLongStrip, isReaderReady, settingsOpen, chaptersOpen]);
+
   // Persist progress & auto-mark read in paged mode
   useEffect(() => {
     if (isLongStrip || !isReaderReady || !canPersist || pages.length === 0) {
@@ -616,6 +740,14 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         }
         aria-hidden="true"
       />
+
+      {dimmerPercent > 0 && (
+        <div
+          className="reader-dimmer"
+          style={{ opacity: dimmerPercent / 100 }}
+          aria-hidden="true"
+        />
+      )}
 
       <header
         className={
@@ -934,10 +1066,24 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
             Chapters
           </button>
 
+          {isLongStrip && (
+            <button
+              type="button"
+              className="btn btn-ghost reader-bottom-bar__control"
+              aria-pressed={autoScrollActive}
+              onClick={() => setAutoScrollActive((prev) => !prev)}
+            >
+              {autoScrollActive ? 'Pause' : 'Auto-Scroll'}
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-ghost reader-bottom-bar__control"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setAutoScrollActive(false);
+              setSettingsOpen(true);
+            }}
           >
             Settings
           </button>
@@ -1066,6 +1212,62 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
               />
               <span className="reader-settings-range__value tabular-nums">
                 {prefs.maxWidthPx}px
+              </span>
+            </div>
+          </div>
+
+          <div className="settings-group">
+            <label
+              htmlFor="reader-autoscroll-speed"
+              className="settings-group__legend"
+            >
+              Auto-Scroll Speed
+            </label>
+            <div className="reader-settings-range">
+              <input
+                id="reader-autoscroll-speed"
+                type="range"
+                aria-label="Auto-scroll speed"
+                min={1}
+                max={5}
+                step={1}
+                value={autoScrollSpeed}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setAutoScrollSpeed(next);
+                  writeStoredNumber(AUTO_SCROLL_SPEED_KEY, next);
+                }}
+              />
+              <span className="reader-settings-range__value tabular-nums">
+                {autoScrollSpeed}x
+              </span>
+            </div>
+          </div>
+
+          <div className="settings-group">
+            <label
+              htmlFor="reader-screen-dimmer"
+              className="settings-group__legend"
+            >
+              Screen Dimmer
+            </label>
+            <div className="reader-settings-range">
+              <input
+                id="reader-screen-dimmer"
+                type="range"
+                aria-label="Screen dimmer"
+                min={0}
+                max={60}
+                step={5}
+                value={dimmerPercent}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setDimmerPercent(next);
+                  writeStoredNumber(READER_DIMMER_KEY, next);
+                }}
+              />
+              <span className="reader-settings-range__value tabular-nums">
+                {dimmerPercent}%
               </span>
             </div>
           </div>

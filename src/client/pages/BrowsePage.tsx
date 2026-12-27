@@ -9,6 +9,8 @@ import {
 } from '../../shared/types';
 import { ApiError, apiClient, type ApiClient } from '../api/client';
 import { SeriesCard } from '../components/SeriesCard';
+import { ViewModeToggle } from '../components/ViewModeToggle';
+import { useViewMode } from '../hooks/useViewMode';
 
 export interface BrowsePageProps {
   client?: ApiClient;
@@ -49,6 +51,7 @@ export function BrowsePage({
   const [queryInput, setQueryInput] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [contentType, setContentType] = useState<ContentTypeFilter>('all');
+  const [viewMode, setViewMode] = useViewMode();
 
   const [items, setItems] = useState<SeriesSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -267,6 +270,8 @@ export function BrowsePage({
             ))}
           </div>
 
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
+
           {sources.length > 1 && (
             <label className="source-select-label">
               <span className="sr-only">Source</span>
@@ -325,7 +330,15 @@ export function BrowsePage({
 
       {!loading && items.length > 0 && (
         <>
-          <section className="series-grid" aria-label="Browse results">
+          <section
+            className={
+              viewMode === 'grid'
+                ? 'series-grid'
+                : `series-grid series-grid--${viewMode}`
+            }
+            data-view-mode={viewMode}
+            aria-label="Browse results"
+          >
             {items.map((series, index) => (
               <SeriesCard
                 key={`${series.sourceId}:${series.id}`}

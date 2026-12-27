@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type {
   LibraryEntry,
@@ -9,12 +9,27 @@ import type {
 import { apiClient, type ApiClient } from '../api/client';
 import { BrandLogo } from '../components/BrandLogo';
 import { SeriesCard } from '../components/SeriesCard';
+import { ViewModeToggle } from '../components/ViewModeToggle';
+import { useViewMode } from '../hooks/useViewMode';
 
 export interface LibraryPageProps {
   client?: ApiClient;
 }
 
 type StatusFilter = 'all' | LibraryStatus;
+type SortOption = 'updated' | 'title' | 'added';
+
+function readFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+    reader.readAsText(file);
+  });
+}
 
 const STATUS_TABS: readonly { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -65,6 +80,10 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
   const [entries, setEntries] = useState<LibraryEntry[]>([]);
   const [progress, setProgress] = useState<ReadingProgress[]>([]);
   const [activeTab, setActiveTab] = useState<StatusFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('updated');
+  const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useViewMode();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
@@ -102,10 +121,113 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
     };
   }, [client, reloadToken]);
 
-  const filteredEntries =
-    activeTab === 'all'
-      ? entries
-      : entries.filter((entry) => entry.status === activeTab);
+  const handleExportBackup = useCallback(() => {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      library: entries,
+      progress,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'koma-backup.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [entries, progress]);
+
+  const handleImportBackup = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+
+      try {
+        const text = await readFileText(file);
+        const parsed = JSON.parse(text) as {
+          library?: unknown;
+          progress?: unknown;
+        };
+        const importedLibrary = Array.isArray(parsed.library)
+          ? (parsed.library as LibraryEntry[])
+          : null;
+        const importedProgress = Array.isArray(parsed.progress)
+          ? (parsed.progress as ReadingProgress[])
+          : null;
+
+        if (!importedLibrary && !importedProgress) {
+          setBackupStatus('Invalid backup file: expected library or progress arrays.');
+          return;
+        }
+
+        let libraryCount = 0;
+        let progressCount = 0;
+
+        if (importedLibrary) {
+          for (const entry of importedLibrary) {
+            await client.addToLibrary({
+              sourceId: entry.sourceId,
+              seriesId: entry.seriesId,
+              title: entry.title,
+              coverUrl: entry.coverUrl ?? null,
+              contentType: entry.contentType,
+              status: entry.status,
+            });
+            libraryCount += 1;
+          }
+        }
+
+        if (importedProgress) {
+          for (const item of importedProgress) {
+            await client.saveProgress(item.sourceId, item.seriesId, {
+              seriesTitle: item.seriesTitle,
+              coverUrl: item.coverUrl ?? null,
+              contentType: item.contentType,
+              chapterId: item.chapterId,
+              chapterNumber: item.chapterNumber ?? null,
+              pageIndex: item.pageIndex,
+              scrollRatio: item.scrollRatio,
+            });
+            progressCount += 1;
+          }
+        }
+
+        setBackupStatus(
+          `Imported ${libraryCount} library entries and ${progressCount} progress items.`,
+        );
+        setReloadToken((n) => n + 1);
+      } catch (err: unknown) {
+        setBackupStatus(
+          err instanceof Error ? `Import failed: ${err.message}` : 'Import failed.',
+        );
+      }
+    },
+    [client],
+  );
+
+  const filteredEntries = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const list = entries.filter((entry) => {
+      if (activeTab !== 'all' && entry.status !== activeTab) {
+        return false;
+      }
+      if (query && !entry.title.toLowerCase().includes(query)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (sortBy === 'title') {
+      return [...list].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    if (sortBy === 'added') {
+      return [...list].sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+    }
+    return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [entries, activeTab, searchQuery, sortBy]);
 
   const isEmpty = !loading && !error && entries.length === 0 && progress.length === 0;
 
@@ -168,7 +290,12 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
                   Continue Reading
                 </h2>
               </div>
-              <div className="series-grid continue-strip">
+              <div
+                className="series-grid continue-strip"
+                role="region"
+                aria-label="Continue reading carousel"
+                tabIndex={0}
+              >
                 {progress.map((item, index) => (
                   <SeriesCard
                     key={`${item.sourceId}:${item.seriesId}`}
@@ -208,6 +335,53 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
               </div>
             </div>
 
+            {entries.length > 0 && (
+              <div className="library-toolbar">
+                <input
+                  type="search"
+                  className="search-input"
+                  placeholder="Filter library…"
+                  aria-label="Filter library"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+                <select
+                  className="select-input"
+                  aria-label="Sort library"
+                  value={sortBy}
+                  onChange={(event) => setSortBy(event.target.value as SortOption)}
+                >
+                  <option value="updated">Recently Updated</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="added">Recently Added</option>
+                </select>
+                <ViewModeToggle value={viewMode} onChange={setViewMode} />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handleExportBackup}
+                >
+                  Export Backup
+                </button>
+                <label className="btn library-import-btn">
+                  Import Backup
+                  <input
+                    type="file"
+                    className="sr-only"
+                    accept="application/json"
+                    aria-label="Import backup JSON"
+                    onChange={(event) => void handleImportBackup(event)}
+                  />
+                </label>
+              </div>
+            )}
+
+            {backupStatus && (
+              <p className="library-backup-status" role="status">
+                {backupStatus}
+              </p>
+            )}
+
             {filteredEntries.length === 0 ? (
               <div className="empty-inline">
                 <p>No series in this category yet.</p>
@@ -218,7 +392,14 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
                 )}
               </div>
             ) : (
-              <div className="series-grid">
+              <div
+                className={
+                  viewMode === 'grid'
+                    ? 'series-grid'
+                    : `series-grid series-grid--${viewMode}`
+                }
+                data-view-mode={viewMode}
+              >
                 {filteredEntries.map((entry, index) => (
                   <SeriesCard
                     key={`${entry.sourceId}:${entry.seriesId}`}

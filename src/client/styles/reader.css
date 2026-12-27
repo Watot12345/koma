@@ -40,6 +40,14 @@
   color: var(--text-primary);
 }
 
+.reader-dimmer {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background-color: #000000;
+  pointer-events: none;
+}
+
 /* Fixed top reading progress bar */
 .reader-progress-bar {
   position: fixed;
@@ -105,6 +113,13 @@
   transform: translateY(-100%);
   opacity: 0;
   pointer-events: none;
+}
+
+.reader-toolbar:focus-within,
+.reader-bottom-bar:focus-within {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .reader-toolbar__left,
@@ -364,6 +379,11 @@
   flex: 1 1 0;
   font-size: var(--text-xs);
   white-space: nowrap;
+}
+
+.reader-bottom-bar__control[aria-pressed='true'] {
+  background-color: var(--accent-brand-tint);
+  color: var(--accent-brand);
 }
 
 @media (max-width: 640px) {

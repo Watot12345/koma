@@ -185,6 +185,8 @@ afterEach(() => {
   cleanup();
   HTMLDialogElement.prototype.showModal = originalShowModal;
   HTMLDialogElement.prototype.close = originalClose;
+  localStorage.removeItem('koma-autoscroll-speed');
+  localStorage.removeItem('koma-reader-dimmer');
   vi.restoreAllMocks();
 });
 
@@ -928,5 +930,266 @@ describe('ReaderPage', () => {
       'src',
       ch1Pages.pages[2].imageUrl,
     );
+  });
+
+  it('toggles auto-scroll in long-strip mode, drives requestAnimationFrame -> window.scrollBy, pauses on Escape/Settings/Pause, and hides in single-page mode', async () => {
+    const user = userEvent.setup();
+    const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
+      rafQueue = [];
+    });
+
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    );
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(
+      window,
+      'innerHeight',
+    );
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+
+    try {
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        configurable: true,
+        value: 4000,
+      });
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: 800,
+      });
+      Object.defineProperty(window, 'scrollY', {
+        configurable: true,
+        value: 0,
+      });
+
+      const client = createMockClient();
+      renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+      await screen.findAllByRole('img');
+
+      const bottomBar = screen.getByRole('navigation', {
+        name: /reader controls/i,
+      });
+      const autoScrollBtn = within(bottomBar).getByRole('button', {
+        name: /auto-scroll/i,
+      });
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Start auto-scroll
+      await user.click(autoScrollBtn);
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(autoScrollBtn).toHaveTextContent(/pause/i);
+
+      // Flush two animation frames to verify scrolling occurs
+      act(() => {
+        const first = rafQueue.shift();
+        first?.(100);
+      });
+      act(() => {
+        const second = rafQueue.shift();
+        second?.(300);
+      });
+      expect(scrollBySpy).toHaveBeenCalled();
+
+      // Pause with Escape
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Start again and pause by clicking Pause
+      await user.click(autoScrollBtn);
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'true');
+      await user.click(autoScrollBtn);
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Start again and pause when opening Settings
+      await user.click(autoScrollBtn);
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'true');
+      await user.click(
+        within(bottomBar).getByRole('button', { name: /^settings$/i }),
+      );
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Single-page mode omits Auto-Scroll button
+      cleanup();
+      const pagedClient = createMockClient({
+        getSeries: vi.fn().mockResolvedValue(mangaSeries),
+        getPreferences: vi.fn().mockResolvedValue({
+          ...DEFAULT_READER_PREFERENCES,
+          readingMode: 'single-page',
+          direction: 'rtl',
+        }),
+        getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+      });
+      renderReader(pagedClient, '/read/mangadex/series-manga/ch-1');
+      await screen.findByRole('img');
+      const pagedBottomBar = screen.getByRole('navigation', {
+        name: /reader controls/i,
+      });
+      expect(
+        within(pagedBottomBar).queryByRole('button', {
+          name: /auto-scroll|pause/i,
+        }),
+      ).toBeNull();
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(
+          document.documentElement,
+          'scrollHeight',
+          originalScrollHeight,
+        );
+      }
+      if (originalInnerHeight) {
+        Object.defineProperty(window, 'innerHeight', originalInnerHeight);
+      }
+      if (originalScrollY) {
+        Object.defineProperty(window, 'scrollY', originalScrollY);
+      }
+    }
+  });
+
+  it('adjusts and persists Night Dimmer overlay opacity from Reader Settings', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+    await screen.findAllByRole('img');
+
+    expect(container.querySelector('.reader-dimmer')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /^settings$/i }));
+    const settingsDialog = screen.getByRole('dialog', {
+      name: /reader settings/i,
+    });
+
+    const dimmerSlider = within(settingsDialog).getByRole('slider', {
+      name: /screen dimmer/i,
+    });
+    expect(dimmerSlider).toHaveAttribute('min', '0');
+    expect(dimmerSlider).toHaveAttribute('max', '60');
+    expect(dimmerSlider).toHaveAttribute('step', '5');
+
+    fireEvent.change(dimmerSlider, { target: { value: '40' } });
+
+    const dimmerOverlay = container.querySelector('.reader-dimmer') as HTMLElement;
+    expect(dimmerOverlay).not.toBeNull();
+    expect(dimmerOverlay).toHaveStyle({ opacity: '0.4' });
+    expect(localStorage.getItem('koma-reader-dimmer')).toBe('40');
+  });
+
+  it('preloads next 2 upcoming pages in single-page mode via new Image()', async () => {
+    const createdSrcs: string[] = [];
+    const OriginalImage = window.Image;
+
+    class MockImage {
+      private _src = '';
+      get src() {
+        return this._src;
+      }
+      set src(value: string) {
+        this._src = value;
+        createdSrcs.push(value);
+      }
+    }
+
+    vi.stubGlobal('Image', MockImage);
+
+    try {
+      const client = createMockClient({
+        getSeries: vi.fn().mockResolvedValue(mangaSeries),
+        getPreferences: vi.fn().mockResolvedValue({
+          ...DEFAULT_READER_PREFERENCES,
+          readingMode: 'single-page',
+          direction: 'rtl',
+        }),
+        getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+      });
+
+      renderReader(client, '/read/mangadex/series-manga/ch-1');
+      await waitFor(() => {
+        expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+      });
+
+      await waitFor(() => {
+        expect(createdSrcs).toContain(ch1Pages.pages[1].imageUrl);
+        expect(createdSrcs).toContain(ch1Pages.pages[2].imageUrl);
+      });
+    } finally {
+      vi.stubGlobal('Image', OriginalImage);
+    }
+  });
+
+  it('auto-hides reader bars on scroll down past 80px in long-strip mode and reveals on scroll up', async () => {
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'scrollHeight',
+    );
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(
+      window,
+      'innerHeight',
+    );
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+
+    try {
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        configurable: true,
+        value: 3000,
+      });
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: 800,
+      });
+      let currentScrollY = 0;
+      Object.defineProperty(window, 'scrollY', {
+        configurable: true,
+        get: () => currentScrollY,
+      });
+
+      const client = createMockClient();
+      const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+      await screen.findAllByRole('img');
+
+      const header = container.querySelector('header.reader-toolbar') as HTMLElement;
+      const bottomBar = screen.getByRole('navigation', {
+        name: /reader controls/i,
+      });
+      expect(header).not.toHaveAttribute('inert');
+      expect(bottomBar).not.toHaveAttribute('inert');
+
+      // Scroll down past 80px -> hides both bars
+      act(() => {
+        currentScrollY = 150;
+        window.dispatchEvent(new Event('scroll'));
+      });
+      expect(header).toHaveAttribute('inert');
+      expect(bottomBar).toHaveAttribute('inert');
+
+      // Scroll back up -> reveals both bars
+      act(() => {
+        currentScrollY = 100;
+        window.dispatchEvent(new Event('scroll'));
+      });
+      expect(header).not.toHaveAttribute('inert');
+      expect(bottomBar).not.toHaveAttribute('inert');
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(
+          document.documentElement,
+          'scrollHeight',
+          originalScrollHeight,
+        );
+      }
+      if (originalInnerHeight) {
+        Object.defineProperty(window, 'innerHeight', originalInnerHeight);
+      }
+      if (originalScrollY) {
+        Object.defineProperty(window, 'scrollY', originalScrollY);
+      }
+    }
   });
 });

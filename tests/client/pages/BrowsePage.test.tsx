@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -75,6 +75,7 @@ const sampleSeries: SeriesSummary[] = [
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('koma-view-mode');
 });
 
 describe('BrowsePage', () => {
@@ -257,5 +258,45 @@ describe('BrowsePage', () => {
       'mangadex',
       expect.objectContaining({ offset: 3 }),
     );
+  });
+
+  it('switches browse results between Grid, Compact, and List layouts and persists preference', async () => {
+    const user = userEvent.setup();
+    const searchSeries = vi.fn().mockResolvedValue({
+      items: sampleSeries,
+      total: 3,
+      offset: 0,
+      limit: 24,
+    });
+    const client = createMockClient({ searchSeries });
+
+    render(
+      <MemoryRouter>
+        <BrowsePage client={client} />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Solo Leveling');
+    const results = screen.getByRole('region', { name: /browse results/i });
+    const viewGroup = screen.getByRole('group', { name: /view layout/i });
+
+    const gridBtn = within(viewGroup).getByRole('button', { name: /^grid$/i });
+    const compactBtn = within(viewGroup).getByRole('button', { name: /^compact$/i });
+    const listBtn = within(viewGroup).getByRole('button', { name: /^list$/i });
+
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(results).toHaveAttribute('data-view-mode', 'grid');
+
+    await user.click(listBtn);
+    expect(listBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(results).toHaveClass('series-grid--list');
+    expect(results).toHaveAttribute('data-view-mode', 'list');
+    expect(localStorage.getItem('koma-view-mode')).toBe('list');
+
+    await user.click(compactBtn);
+    expect(compactBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(results).toHaveClass('series-grid--compact');
+    expect(results).toHaveAttribute('data-view-mode', 'compact');
+    expect(localStorage.getItem('koma-view-mode')).toBe('compact');
   });
 });

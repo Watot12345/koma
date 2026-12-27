@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"tsx watch src/server/index.ts\" \"vite\"",
+    "dev:lan": "concurrently \"HOST=0.0.0.0 tsx watch src/server/index.ts\" \"vite --host\"",
     "build": "vite build",
     "start": "NODE_ENV=production tsx src/server/index.ts",
     "test": "vitest run",
