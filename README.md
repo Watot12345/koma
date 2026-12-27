@@ -2,6 +2,8 @@
 
 Koma is a lightweight, mobile-first, self-hosted web reader for manga and manhwa. It streams chapters directly from upstream sources without storing giant image archives on disk, keeping only your reading library, progress, and preferences in a local SQLite database.
 
+- **Landing / Install Page (GitHub Pages):** https://watot12345.github.io/koma/ *(enable once in GitHub **Settings → Pages → Build and deployment → Source: GitHub Actions**)*
+
 ## Features
 
 - **Adaptive Reading Modes:** Gapless vertical **Long Strip** for manhwa/manhua and **Single / Double-Page** (RTL & LTR) for manga.

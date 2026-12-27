@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Koma is a personal, mobile-first manga and manhwa web reader you can self-host in minutes with Docker or Node.js."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      try {
+        const saved = localStorage.getItem('koma-site-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+          document.querySelector('meta[name="color-scheme"]').content = saved;
+        }
+      } catch {}
+    </script>
+    <title>Koma — Personal Manga &amp; Manhwa Reader</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container site-header__inner">
+        <a href="#top" class="brand" aria-label="Koma home">
+          <img src="./favicon.svg" alt="" width="28" height="28" />
+          <span>Koma</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features">Features</a>
+          <a href="#install">Install</a>
+          <a
+            href="https://github.com/Watot12345/koma"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+          <button
+            type="button"
+            class="btn btn--sm"
+            id="theme-toggle"
+            aria-label="Toggle color theme"
+          >
+            Theme
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container hero__grid">
+          <div>
+            <span class="hero__eyebrow">Self-Hosted &bull; Mobile-First PWA</span>
+            <h1 class="hero__title">Your personal manga &amp; manhwa reader.</h1>
+            <p class="hero__subtitle">
+              Stream chapters directly from upstream sources with zero bloated
+              image archives on disk. Built for thumb-friendly mobile reading
+              with SQLite progress tracking and one-command Docker setup.
+            </p>
+            <div class="hero__actions">
+              <a href="#install" class="btn btn--primary">Install Koma</a>
+              <a
+                href="https://github.com/Watot12345/koma"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn"
+              >
+                View on GitHub
+              </a>
+            </div>
+            <p class="hero__note">
+              Zero external database required &bull; Built-in SQLite &bull;
+              No demo clutter
+            </p>
+          </div>
+
+          <div class="preview-wrap" aria-hidden="true">
+            <div class="phone-frame">
+              <div class="phone-screen">
+                <div class="phone-top">
+                  <span>Koma Reader</span>
+                  <span>OLED Black</span>
+                </div>
+                <div class="phone-progress"><span></span></div>
+                <div class="phone-panels">
+                  <div class="phone-panel phone-panel--tall"></div>
+                  <div class="phone-panel phone-panel--accent"></div>
+                  <div class="phone-panel"></div>
+                  <div class="phone-panel phone-panel--wide"></div>
+                </div>
+                <div class="phone-bar">
+                  <span>Chapters</span>
+                  <span>Auto-Scroll</span>
+                  <span>Settings</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section" aria-labelledby="features-heading">
+        <div class="container">
+          <div class="section__header">
+            <h2 id="features-heading" class="section__title">
+              Built for long reading sessions
+            </h2>
+            <p class="section__desc">
+              Every detail—from gapless manhwa strips to OLED dimming—is tuned
+              for phones, tablets, and desktops.
+            </p>
+          </div>
+
+          <div class="feature-grid">
+            <article class="card">
+              <span class="card__tag">Reader</span>
+              <h3 class="card__title">Adaptive Long-Strip &amp; Paged Modes</h3>
+              <p class="card__text">
+                Automatically reads manhwa in gapless vertical long-strip and
+                manga in single- or double-page RTL/LTR spreads with tap zones
+                and keyboard shortcuts.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card__tag">Comfort</span>
+              <h3 class="card__title">Auto-Scroll &amp; Night Dimmer</h3>
+              <p class="card__text">
+                Hands-free reading with adjustable scroll speed (1x–5x),
+                0–60% screen dimmer overlay, OLED Black &amp; Sepia canvases,
+                next-page preloading, and auto-hiding chrome.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card__tag">Mobile</span>
+              <h3 class="card__title">Installable PWA Experience</h3>
+              <p class="card__text">
+                Safe-area insets, 44px touch targets, bottom tab navigation,
+                bottom-sheet dialogs, and fluid typography so it feels native on
+                iOS Safari and Android Chrome.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card__tag">Library</span>
+              <h3 class="card__title">Grid, Compact &amp; List Views</h3>
+              <p class="card__text">
+                Switch layouts anytime on Browse and Library, filter by status
+                or search query, sort alphabetically or by recency, and export
+                or import JSON backups.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card__tag">Sources</span>
+              <h3 class="card__title">MangaDex &amp; Suwayomi-Server</h3>
+              <p class="card__text">
+                Includes a built-in MangaDex adapter plus optional
+                Suwayomi-Server (Tachidesk) GraphQL integration for multi-source
+                reading.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="card__tag">Storage</span>
+              <h3 class="card__title">Tiny Footprint, Built-in SQLite</h3>
+              <p class="card__text">
+                No Postgres or cloud DB needed. Only library entries, progress,
+                and preferences live in local SQLite while images stream through
+                a hardened proxy.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="section" aria-labelledby="install-heading">
+        <div class="container">
+          <div class="section__header">
+            <h2 id="install-heading" class="section__title">
+              Install &amp; self-host in minutes
+            </h2>
+            <p class="section__desc">
+              GitHub Pages hosts this install guide. Run Koma locally or on your
+              home server so the streaming proxy and SQLite database stay under
+              your control.
+            </p>
+          </div>
+
+          <div class="install-grid">
+            <article class="install-card">
+              <span class="install-card__badge install-card__badge--recommended">
+                Recommended
+              </span>
+              <h3 class="install-card__title">1. Docker Compose</h3>
+              <p class="install-card__desc">
+                Fastest way to run Koma 24/7 with persistent SQLite storage in
+                <code>./data</code>.
+              </p>
+              <div class="code-block">
+                <pre><code>git clone https://github.com/Watot12345/koma.git
+cd koma
+docker compose up -d --build</code></pre>
+                <div class="code-block__footer">
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    data-copy="git clone https://github.com/Watot12345/koma.git && cd koma && docker compose up -d --build"
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+              <p class="install-card__desc">
+                Open <strong>http://localhost:3001</strong> (or your LAN IP on
+                port 3001).
+              </p>
+            </article>
+
+            <article class="install-card">
+              <span class="install-card__badge">Node.js 22+</span>
+              <h3 class="install-card__title">2. Local Install</h3>
+              <p class="install-card__desc">
+                Run directly on your computer and bind to your local Wi-Fi
+                network automatically.
+              </p>
+              <div class="code-block">
+                <pre><code>git clone https://github.com/Watot12345/koma.git
+cd koma
+npm ci
+npm run build
+npm start</code></pre>
+                <div class="code-block__footer">
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    data-copy="git clone https://github.com/Watot12345/koma.git && cd koma && npm ci && npm run build && npm start"
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+              <p class="install-card__desc">
+                Optional: pass <code>SUWAYOMI_URL=http://localhost:4567</code>
+                to connect Suwayomi-Server.
+              </p>
+            </article>
+
+            <article class="install-card">
+              <span class="install-card__badge">iOS &amp; Android</span>
+              <h3 class="install-card__title">3. Install on Your Phone</h3>
+              <p class="install-card__desc">
+                No App Store or APK required—install Koma as a full-screen PWA
+                over your home Wi-Fi.
+              </p>
+              <ol class="steps-list">
+                <li>
+                  Start Koma on your PC or server (it listens on
+                  <code>0.0.0.0:3001</code>).
+                </li>
+                <li>
+                  Open <strong>http://&lt;your-pc-ip&gt;:3001</strong> in Safari
+                  or Chrome on your phone.
+                </li>
+                <li>
+                  Tap <strong>Share</strong> (iOS) or <strong>Menu</strong>
+                  (Android), then choose <strong>Add to Home Screen</strong>.
+                </li>
+              </ol>
+            </article>
+          </div>
+
+          <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container site-footer__inner">
+        <span>Koma &mdash; Personal Manga &amp; Manhwa Reader</span>
+        <div class="footer-links">
+          <a
+            href="https://github.com/Watot12345/koma"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Source Code
+          </a>
+          <a
+            href="https://github.com/Watot12345/koma/actions"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Actions CI
+          </a>
+          <a href="#top">Back to top</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        const themeBtn = document.getElementById('theme-toggle');
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        const root = document.documentElement;
+
+        function currentEffectiveTheme() {
+          if (root.dataset.theme === 'dark' || root.dataset.theme === 'light') {
+            return root.dataset.theme;
+          }
+          return window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light';
+        }
+
+        function updateThemeLabel() {
+          if (!themeBtn) return;
+          const active = currentEffectiveTheme();
+          themeBtn.textContent = active === 'dark' ? 'Light Mode' : 'Dark Mode';
+        }
+
+        updateThemeLabel();
+
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            const next = currentEffectiveTheme() === 'dark' ? 'light' : 'dark';
+            root.dataset.theme = next;
+            if (meta) meta.content = next;
+            try {
+              localStorage.setItem('koma-site-theme', next);
+            } catch {}
+            updateThemeLabel();
+          });
+        }
+
+        const copyStatus = document.getElementById('copy-status');
+        document.querySelectorAll('[data-copy]').forEach(function (button) {
+          button.addEventListener('click', async function () {
+            const text = button.getAttribute('data-copy') || '';
+            try {
+              await navigator.clipboard.writeText(text);
+              const original = button.textContent;
+              button.textContent = 'Copied!';
+              if (copyStatus) copyStatus.textContent = 'Command copied to clipboard.';
+              setTimeout(function () {
+                button.textContent = original;
+              }, 1600);
+            } catch {
+              if (copyStatus) copyStatus.textContent = 'Select and copy the command manually.';
+            }
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
