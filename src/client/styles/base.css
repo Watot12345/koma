@@ -142,9 +142,17 @@ a {
   z-index: 20;
   min-block-size: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   padding-block-start: env(safe-area-inset-top, 0px);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.app-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background-color: color-mix(in oklab, var(--bg-canvas) 88%, transparent);
   backdrop-filter: blur(10px);
-  border-block-end: 1px solid var(--border-subtle);
+  pointer-events: none;
 }
 
 .app-header__inner {
@@ -547,9 +555,33 @@ a {
 }
 
 .series-card__status {
-  background-color: color-mix(in oklab, var(--bg-canvas) 88%, transparent);
-  color: var(--text-primary);
-  border-color: var(--border-subtle);
+  background-color: #ffffff;
+  color: #14151a;
+  border-color: rgb(20 21 26 / 0.16);
+}
+
+.series-card__badges .badge--manhwa {
+  background-color: #0f172a;
+  color: #5eead4;
+  border-color: rgb(94 234 212 / 0.45);
+}
+
+.series-card__badges .badge--manga {
+  background-color: #0f172a;
+  color: #c7d2fe;
+  border-color: rgb(199 210 254 / 0.45);
+}
+
+.series-card__badges .badge--manhua {
+  background-color: #0f172a;
+  color: #fde68a;
+  border-color: rgb(253 230 138 / 0.45);
+}
+
+.series-card__badges .badge--unknown {
+  background-color: #0f172a;
+  color: #e5e7eb;
+  border-color: rgb(229 231 235 / 0.35);
 }
 
 .series-card__progress {
@@ -1024,7 +1056,9 @@ a {
     overflow-x: auto;
     inline-size: 100%;
     padding-block-end: var(--space-1);
+    padding-inline-end: var(--space-4);
     scrollbar-width: none;
+    mask-image: linear-gradient(to right, black 88%, transparent 100%);
   }
 
   .section-header .filter-pills::-webkit-scrollbar,

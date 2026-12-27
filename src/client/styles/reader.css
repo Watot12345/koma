@@ -15,13 +15,29 @@
 }
 
 .reader-page[data-reader-bg='oled'] {
-  background-color: #000000;
-  color: #f3f4f6;
+  --bg-canvas: #000000;
+  --bg-surface: #0a0a0d;
+  --bg-elevated: #141418;
+  --bg-hover: #1f1f26;
+  --text-primary: #f3f4f6;
+  --text-muted: #a1a1aa;
+  --border-subtle: #27272a;
+  --border-strong: #3f3f46;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
 }
 
 .reader-page[data-reader-bg='sepia'] {
-  background-color: #f4ecd8;
-  color: #2c241b;
+  --bg-canvas: #f4ecd8;
+  --bg-surface: #ebe1c7;
+  --bg-elevated: #e2d5b6;
+  --bg-hover: #d8c8a2;
+  --text-primary: #2c241b;
+  --text-muted: #5c4f3e;
+  --border-subtle: #cbbba0;
+  --border-strong: #a89574;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
 }
 
 /* Fixed top reading progress bar */
@@ -355,8 +371,15 @@
     padding-inline: 0;
   }
 
-  .reader-footer > .btn {
-    flex: 1 1 auto;
+  .reader-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reader-footer > .btn-ghost {
+    grid-column: 1 / -1;
+    order: 3;
+    justify-self: center;
   }
 }
 
