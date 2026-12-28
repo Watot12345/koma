@@ -469,6 +469,47 @@ a {
   gap: var(--space-6);
 }
 
+.app-header__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.badge--incognito {
+  color: var(--warning);
+  background-color: color-mix(in oklab, var(--warning) 16%, transparent);
+  border-color: color-mix(in oklab, var(--warning) 40%, transparent);
+}
+
+.updates-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.updates-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.updates-item:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.updates-item__title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .app-brand-link {
   display: inline-flex;
   align-items: center;

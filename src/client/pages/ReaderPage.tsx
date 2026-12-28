@@ -22,6 +22,7 @@ import {
 } from '../../shared/types';
 import { ApiError, apiClient, type ApiClient } from '../api/client';
 import { ModalDialog } from '../components/ModalDialog';
+import { useIncognito } from '../hooks/useIncognito';
 import { useScrollEnd } from '../hooks/useScrollEnd';
 import { type ThemePreference, useTheme } from '../hooks/useTheme';
 import '../styles/reader.css';
@@ -69,6 +70,58 @@ const AUTO_SCROLL_SPEED_KEY = 'koma-autoscroll-speed';
 const READER_DIMMER_KEY = 'koma-reader-dimmer';
 const READER_WARMTH_KEY = 'koma-reader-warmth';
 const WAKE_LOCK_KEY = 'koma-wake-lock';
+
+type SeriesReaderOverride = Partial<
+  Pick<
+    ReaderPreferences,
+    'readingMode' | 'direction' | 'fitMode' | 'readerBackground' | 'maxWidthPx'
+  >
+>;
+
+function getSeriesPrefsKey(sourceId: string, seriesId: string): string {
+  return `koma-series-prefs:${sourceId}:${seriesId}`;
+}
+
+function readSeriesOverride(
+  sourceId: string | undefined,
+  seriesId: string | undefined,
+): SeriesReaderOverride {
+  if (!sourceId || !seriesId) return {};
+  try {
+    const raw = localStorage.getItem(getSeriesPrefsKey(sourceId, seriesId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as SeriesReaderOverride;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSeriesOverride(
+  sourceId: string,
+  seriesId: string,
+  override: SeriesReaderOverride,
+): void {
+  try {
+    localStorage.setItem(
+      getSeriesPrefsKey(sourceId, seriesId),
+      JSON.stringify(override),
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearSeriesOverride(sourceId: string, seriesId: string): void {
+  try {
+    localStorage.removeItem(getSeriesPrefsKey(sourceId, seriesId));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
   try {
@@ -145,6 +198,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   }>();
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
+  const [incognito] = useIncognito();
 
   const [series, setSeries] = useState<SeriesDetail | null>(null);
   const [metaReady, setMetaReady] = useState(false);
@@ -158,6 +212,12 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   );
   const [prefs, setPrefs] = useState<ReaderPreferences>(
     DEFAULT_READER_PREFERENCES,
+  );
+  const [seriesOverride, setSeriesOverride] = useState<SeriesReaderOverride>(
+    () => readSeriesOverride(sourceId, seriesId),
+  );
+  const [seriesOverrideEnabled, setSeriesOverrideEnabled] = useState(
+    () => Object.keys(readSeriesOverride(sourceId, seriesId)).length > 0,
   );
   const [pages, setPages] = useState<ChapterPage[]>([]);
   const [pagesLoading, setPagesLoading] = useState(true);
@@ -192,8 +252,16 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
   const markedReadRef = useRef(false);
   const restoredChapterRef = useRef<string | null>(null);
+  const preloadedChapterRef = useRef<string | null>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  // Reload per-series override whenever navigating to a different series
+  useEffect(() => {
+    const loaded = readSeriesOverride(sourceId, seriesId);
+    setSeriesOverride(loaded);
+    setSeriesOverrideEnabled(Object.keys(loaded).length > 0);
+  }, [sourceId, seriesId]);
 
   // Load series metadata, chapters, preferences, read chapters, and saved progress
   useEffect(() => {
@@ -325,9 +393,14 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     };
   }, [client, sourceId, seriesId, chapterId, pagesRetryToken]);
 
+  const effectivePrefs = useMemo(
+    () => ({ ...prefs, ...seriesOverride }),
+    [prefs, seriesOverride],
+  );
+
   const resolvedSettings = useMemo(
-    () => resolveReaderSettings(prefs, series?.contentType ?? 'unknown'),
-    [prefs, series?.contentType],
+    () => resolveReaderSettings(effectivePrefs, series?.contentType ?? 'unknown'),
+    [effectivePrefs, series?.contentType],
   );
 
   const isLongStrip = resolvedSettings.readingMode === 'long-strip';
@@ -402,7 +475,14 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
   const persistProgress = useCallback(
     (pageIndex: number, scrollRatio: number) => {
-      if (!sourceId || !seriesId || !chapterId || !canPersist || !series) {
+      if (
+        incognito ||
+        !sourceId ||
+        !seriesId ||
+        !chapterId ||
+        !canPersist ||
+        !series
+      ) {
         return;
       }
       void client
@@ -420,6 +500,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         });
     },
     [
+      incognito,
       client,
       sourceId,
       seriesId,
@@ -431,7 +512,13 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   );
 
   const markCurrentChapterRead = useCallback(() => {
-    if (!sourceId || !seriesId || !chapterId || markedReadRef.current) {
+    if (
+      incognito ||
+      !sourceId ||
+      !seriesId ||
+      !chapterId ||
+      markedReadRef.current
+    ) {
       return;
     }
     markedReadRef.current = true;
@@ -443,7 +530,31 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     void client.markChapterRead(sourceId, seriesId, chapterId).catch(() => {
       markedReadRef.current = false;
     });
-  }, [client, sourceId, seriesId, chapterId]);
+  }, [incognito, client, sourceId, seriesId, chapterId]);
+
+  const preloadNextChapter = useCallback(() => {
+    if (
+      !sourceId ||
+      !nextChapter ||
+      preloadedChapterRef.current === nextChapter.id
+    ) {
+      return;
+    }
+    preloadedChapterRef.current = nextChapter.id;
+    void client
+      .getChapterPages(sourceId, nextChapter.id)
+      .then((result) => {
+        for (const page of result.pages.slice(0, 2)) {
+          const img = new Image();
+          img.src = page.imageUrl;
+        }
+      })
+      .catch(() => {
+        if (preloadedChapterRef.current === nextChapter.id) {
+          preloadedChapterRef.current = null;
+        }
+      });
+  }, [client, sourceId, nextChapter]);
 
   // Long-strip scrollend progress persistence
   const handleLongStripScrollEnd = useCallback(() => {
@@ -462,6 +573,10 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
     persistProgress(estimatedPageIndex, scrollRatio);
 
+    if (scrollRatio >= 0.8) {
+      preloadNextChapter();
+    }
+
     if (scrollRatio >= 0.9) {
       markCurrentChapterRead();
     }
@@ -471,6 +586,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     canPersist,
     pages.length,
     persistProgress,
+    preloadNextChapter,
     markCurrentChapterRead,
   ]);
 
@@ -738,6 +854,10 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
       persistProgress(currentPageIndex, scrollRatio);
     }
 
+    if ((currentPageIndex + pageStep) / pages.length >= 0.8) {
+      preloadNextChapter();
+    }
+
     if (isLastSpread) {
       markCurrentChapterRead();
     }
@@ -749,6 +869,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     currentPageIndex,
     pageStep,
     persistProgress,
+    preloadNextChapter,
     markCurrentChapterRead,
   ]);
 
@@ -818,6 +939,14 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
   const handleUpdatePrefs = useCallback(
     async (partial: Partial<ReaderPreferences>) => {
+      if (seriesOverrideEnabled && sourceId && seriesId) {
+        setSeriesOverride((prev) => {
+          const next = { ...prev, ...partial };
+          writeSeriesOverride(sourceId, seriesId, next);
+          return next;
+        });
+        return;
+      }
       setPrefs((prev) => ({ ...prev, ...partial }));
       try {
         const saved = await client.updatePreferences(partial);
@@ -826,8 +955,16 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         // Keep optimistic UI update on transient failure
       }
     },
-    [client],
+    [client, seriesOverrideEnabled, sourceId, seriesId],
   );
+
+  const handleResetSeriesOverride = useCallback(() => {
+    setSeriesOverride({});
+    setSeriesOverrideEnabled(false);
+    if (sourceId && seriesId) {
+      clearSeriesOverride(sourceId, seriesId);
+    }
+  }, [sourceId, seriesId]);
 
   const visiblePagedPages = useMemo(() => {
     if (isLongStrip || pages.length === 0) return [];
@@ -859,9 +996,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const readerStyle = useMemo(
     () =>
       ({
-        '--reader-max-width': `${prefs.maxWidthPx}px`,
+        '--reader-max-width': `${effectivePrefs.maxWidthPx}px`,
       }) as CSSProperties,
-    [prefs.maxWidthPx],
+    [effectivePrefs.maxWidthPx],
   );
 
   const seriesHref =
@@ -875,7 +1012,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   return (
     <div
       className="reader-page"
-      data-reader-bg={prefs.readerBackground}
+      data-reader-bg={effectivePrefs.readerBackground}
       style={readerStyle}
     >
       <div
@@ -935,6 +1072,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         </div>
 
         <div className="reader-toolbar__right">
+          {incognito && (
+            <span className="badge badge--incognito">Incognito</span>
+          )}
           {canUseFullscreen && (
             <button
               type="button"
@@ -1004,7 +1144,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
           </div>
         ) : isLongStrip ? (
           <div
-            className={`reader-long-strip reader-long-strip--fit-${prefs.fitMode}`}
+            className={`reader-long-strip reader-long-strip--fit-${effectivePrefs.fitMode}`}
           >
             {pages.map((page, index) => {
               const isDeferred = index >= 2;
@@ -1062,7 +1202,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
           </div>
         ) : (
           <div
-            className={`reader-paged reader-paged--fit-${prefs.fitMode}${
+            className={`reader-paged reader-paged--fit-${effectivePrefs.fitMode}${
               isDoublePage ? ' reader-paged--double' : ''
             }`}
           >
@@ -1306,6 +1446,29 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         title="Reader Settings"
       >
         <div className="settings-stack">
+          <div className="settings-group">
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                aria-label="Save settings for this series only"
+                checked={seriesOverrideEnabled}
+                onChange={(event) => {
+                  setSeriesOverrideEnabled(event.target.checked);
+                }}
+              />
+              <span>Save settings for this series only</span>
+            </label>
+            {Object.keys(seriesOverride).length > 0 && (
+              <button
+                type="button"
+                className="btn"
+                onClick={handleResetSeriesOverride}
+              >
+                Reset series override
+              </button>
+            )}
+          </div>
+
           <fieldset className="settings-group">
             <legend className="settings-group__legend">Reading Mode</legend>
             <div className="filter-pills" role="group" aria-label="Reading Mode">
@@ -1314,7 +1477,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                   key={option.value}
                   type="button"
                   className="pill"
-                  aria-pressed={prefs.readingMode === option.value}
+                  aria-pressed={effectivePrefs.readingMode === option.value}
                   onClick={() =>
                     void handleUpdatePrefs({ readingMode: option.value })
                   }
@@ -1333,7 +1496,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                   key={option.value}
                   type="button"
                   className="pill"
-                  aria-pressed={prefs.direction === option.value}
+                  aria-pressed={effectivePrefs.direction === option.value}
                   onClick={() =>
                     void handleUpdatePrefs({ direction: option.value })
                   }
@@ -1352,7 +1515,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                   key={option.value}
                   type="button"
                   className="pill"
-                  aria-pressed={prefs.readerBackground === option.value}
+                  aria-pressed={effectivePrefs.readerBackground === option.value}
                   onClick={() =>
                     void handleUpdatePrefs({ readerBackground: option.value })
                   }
@@ -1371,7 +1534,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                   key={option.value}
                   type="button"
                   className="pill"
-                  aria-pressed={prefs.fitMode === option.value}
+                  aria-pressed={effectivePrefs.fitMode === option.value}
                   onClick={() =>
                     void handleUpdatePrefs({ fitMode: option.value })
                   }
@@ -1396,7 +1559,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                 min={500}
                 max={1400}
                 step={50}
-                value={prefs.maxWidthPx}
+                value={effectivePrefs.maxWidthPx}
                 onChange={(event) =>
                   void handleUpdatePrefs({
                     maxWidthPx: Number(event.target.value),
@@ -1404,7 +1567,7 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                 }
               />
               <span className="reader-settings-range__value tabular-nums">
-                {prefs.maxWidthPx}px
+                {effectivePrefs.maxWidthPx}px
               </span>
             </div>
           </div>

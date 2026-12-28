@@ -189,6 +189,9 @@ afterEach(() => {
   localStorage.removeItem('koma-reader-dimmer');
   localStorage.removeItem('koma-reader-warmth');
   localStorage.removeItem('koma-wake-lock');
+  localStorage.removeItem('koma-incognito-mode');
+  localStorage.removeItem('koma-series-prefs:mangadex:series-manhwa');
+  localStorage.removeItem('koma-series-prefs:mangadex:series-manga');
   vi.restoreAllMocks();
 });
 
@@ -1397,6 +1400,146 @@ describe('ReaderPage', () => {
           .fullscreenEnabled;
       }
       document.documentElement.requestFullscreen = originalRequestFullscreen;
+    }
+  });
+
+  it('pauses progress and mark-read persistence and shows badge when Incognito mode is enabled', async () => {
+    localStorage.setItem('koma-incognito-mode', 'true');
+
+    const client = createMockClient({
+      getSeries: vi.fn().mockResolvedValue(mangaSeries),
+      getPreferences: vi.fn().mockResolvedValue({
+        ...DEFAULT_READER_PREFERENCES,
+        readingMode: 'single-page',
+        direction: 'rtl',
+      }),
+      getChapterPages: vi.fn().mockResolvedValue(ch1Pages),
+    });
+
+    const { container } = renderReader(
+      client,
+      '/read/mangadex/series-manga/ch-1',
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    const toolbar = container.querySelector('.reader-toolbar__right') as HTMLElement;
+    expect(toolbar).toHaveTextContent(/incognito/i);
+
+    // Jump to last page -> normally triggers saveProgress + markChapterRead
+    fireEvent.change(
+      screen.getByRole('slider', { name: /jump to page/i }),
+      { target: { value: '4' } },
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/4\s*\/\s*4/)).toBeInTheDocument();
+    });
+
+    expect(client.saveProgress).not.toHaveBeenCalled();
+    expect(client.markChapterRead).not.toHaveBeenCalled();
+  });
+
+  it('saves and resets per-series reader overrides without modifying global preferences', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+    await screen.findAllByRole('img');
+
+    await user.click(screen.getByRole('button', { name: /^settings$/i }));
+    const settingsDialog = screen.getByRole('dialog', {
+      name: /reader settings/i,
+    });
+
+    const overrideCheckbox = within(settingsDialog).getByRole('checkbox', {
+      name: /save settings for this series only/i,
+    });
+    await user.click(overrideCheckbox);
+    expect(overrideCheckbox).toBeChecked();
+
+    await user.click(
+      within(settingsDialog).getByRole('button', { name: /^single page$/i }),
+    );
+
+    expect(client.updatePreferences).not.toHaveBeenCalled();
+    const stored = JSON.parse(
+      localStorage.getItem('koma-series-prefs:mangadex:series-manhwa') ?? '{}',
+    );
+    expect(stored.readingMode).toBe('single-page');
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('img')).toHaveLength(1);
+    });
+
+    // Reset series override restores global/auto long-strip mode
+    const resetBtn = within(settingsDialog).getByRole('button', {
+      name: /reset series override/i,
+    });
+    await user.click(resetBtn);
+    expect(
+      localStorage.getItem('koma-series-prefs:mangadex:series-manhwa'),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(screen.getAllByRole('img')).toHaveLength(4);
+    });
+  });
+
+  it('preloads next chapter pages and first 2 images once reaching 80% progress in paged mode', async () => {
+    const createdSrcs: string[] = [];
+    const OriginalImage = window.Image;
+
+    class MockImage {
+      private _src = '';
+      get src() {
+        return this._src;
+      }
+      set src(value: string) {
+        this._src = value;
+        createdSrcs.push(value);
+      }
+    }
+
+    vi.stubGlobal('Image', MockImage);
+
+    try {
+      const getChapterPages = vi
+        .fn()
+        .mockImplementation((_sourceId: string, chapterId: string) =>
+          Promise.resolve(chapterId === 'ch-2' ? ch2Pages : ch1Pages),
+        );
+      const client = createMockClient({
+        getSeries: vi.fn().mockResolvedValue(mangaSeries),
+        getPreferences: vi.fn().mockResolvedValue({
+          ...DEFAULT_READER_PREFERENCES,
+          readingMode: 'single-page',
+          direction: 'rtl',
+        }),
+        getChapterPages,
+      });
+
+      renderReader(client, '/read/mangadex/series-manga/ch-1');
+      await waitFor(() => {
+        expect(screen.getByText(/1\s*\/\s*4/)).toBeInTheDocument();
+      });
+
+      expect(getChapterPages).not.toHaveBeenCalledWith('mangadex', 'ch-2');
+
+      // Advance to Page 4 / 4 (100% >= 80%)
+      fireEvent.change(
+        screen.getByRole('slider', { name: /jump to page/i }),
+        { target: { value: '4' } },
+      );
+
+      await waitFor(() => {
+        expect(getChapterPages).toHaveBeenCalledWith('mangadex', 'ch-2');
+      });
+      await waitFor(() => {
+        expect(createdSrcs).toContain(ch2Pages.pages[0].imageUrl);
+        expect(createdSrcs).toContain(ch2Pages.pages[1].imageUrl);
+      });
+    } finally {
+      vi.stubGlobal('Image', OriginalImage);
     }
   });
 });

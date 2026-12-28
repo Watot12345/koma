@@ -437,4 +437,87 @@ describe('LibraryPage', () => {
       }
     }
   });
+
+  it('checks reading series for new unread chapters and shows New Updates section or caught-up status', async () => {
+    const user = userEvent.setup();
+    const getChapters = vi.fn().mockResolvedValue({
+      chapters: [
+        {
+          id: 'ch-43',
+          sourceId: 'mangadex',
+          seriesId: 'series-1',
+          chapterNumber: '43',
+          volume: null,
+          title: 'New Chapter',
+          language: 'en',
+          scanlationGroup: 'Team A',
+          publishedAt: '2026-01-10T00:00:00.000Z',
+          pageCount: 20,
+        },
+        {
+          id: 'ch-42',
+          sourceId: 'mangadex',
+          seriesId: 'series-1',
+          chapterNumber: '42',
+          volume: null,
+          title: 'Current Chapter',
+          language: 'en',
+          scanlationGroup: 'Team A',
+          publishedAt: '2026-01-03T00:00:00.000Z',
+          pageCount: 20,
+        },
+      ],
+      total: 2,
+    });
+    const listReadChapters = vi.fn().mockResolvedValue([]);
+
+    const client = createMockClient({
+      listLibrary: vi.fn().mockResolvedValue(sampleEntries),
+      listProgress: vi.fn().mockResolvedValue(sampleProgress),
+      getChapters,
+      listReadChapters,
+    });
+
+    render(
+      <MemoryRouter>
+        <LibraryPage client={client} />
+      </MemoryRouter>,
+    );
+
+    const checkBtn = await screen.findByRole('button', {
+      name: /check updates/i,
+    });
+    await user.click(checkBtn);
+
+    expect(getChapters).toHaveBeenCalledWith('mangadex', 'series-1', {
+      lang: 'en',
+      order: 'desc',
+      limit: 5,
+    });
+    const updatesHeading = await screen.findByRole('heading', {
+      name: /new updates/i,
+    });
+    const updatesSection = updatesHeading.closest('section')!;
+    const updateLink = within(updatesSection).getByRole('link', {
+      name: /solo leveling.*ch\. 43/i,
+    });
+    expect(updateLink).toHaveAttribute(
+      'href',
+      '/read/mangadex/series-1/ch-43',
+    );
+
+    // Re-check when all caught up (ch-43 is now marked read)
+    listReadChapters.mockResolvedValueOnce([
+      {
+        sourceId: 'mangadex',
+        seriesId: 'series-1',
+        chapterId: 'ch-43',
+        readAt: '2026-01-11T00:00:00.000Z',
+      },
+    ]);
+    await user.click(checkBtn);
+    expect(
+      await screen.findByText(/all caught up — no new chapters/i),
+    ).toBeInTheDocument();
+  });
 });

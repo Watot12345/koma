@@ -52,6 +52,7 @@ describe('App Settings modal', () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.removeItem('koma-incognito-mode');
   });
 
   it('reverts optimistic language and content-rating updates when updatePreferences rejects', async () => {
@@ -112,5 +113,35 @@ describe('App Settings modal', () => {
     await user.click(browseLink!);
     expect(browseLink).toHaveAttribute('aria-current', 'page');
     expect(libraryLink).not.toHaveAttribute('aria-current');
+  });
+
+  it('toggles Incognito mode from Settings, persists to localStorage, and displays badge in header', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App client={client} />
+      </MemoryRouter>,
+    );
+
+    const header = document.querySelector('header.app-header') as HTMLElement;
+    expect(header).not.toHaveTextContent(/incognito/i);
+
+    await user.click(screen.getByRole('button', { name: /settings/i }));
+    const checkbox = await screen.findByRole('checkbox', {
+      name: /incognito mode/i,
+    });
+    expect(checkbox).not.toBeChecked();
+
+    await user.click(checkbox);
+    expect(checkbox).toBeChecked();
+    expect(localStorage.getItem('koma-incognito-mode')).toBe('true');
+    expect(header).toHaveTextContent(/incognito/i);
+
+    await user.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(localStorage.getItem('koma-incognito-mode')).toBe('false');
+    expect(header).not.toHaveTextContent(/incognito/i);
   });
 });

@@ -1,10 +1,12 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type {
-  LibraryEntry,
-  LibraryStatus,
-  ReadingProgress,
-  SeriesSummary,
+import {
+  DEFAULT_READER_PREFERENCES,
+  type ChapterSummary,
+  type LibraryEntry,
+  type LibraryStatus,
+  type ReadingProgress,
+  type SeriesSummary,
 } from '../../shared/types';
 import { apiClient, type ApiClient } from '../api/client';
 import { BrandLogo } from '../components/BrandLogo';
@@ -83,6 +85,11 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('updated');
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updates, setUpdates] = useState<
+    { entry: LibraryEntry; chapter: ChapterSummary }[]
+  >([]);
+  const [updatesStatus, setUpdatesStatus] = useState<string | null>(null);
   const [viewMode, setViewMode] = useViewMode();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +127,67 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
       cancelled = true;
     };
   }, [client, reloadToken]);
+
+  const handleCheckUpdates = useCallback(async () => {
+    const readingEntries = entries.filter((entry) => entry.status === 'reading');
+    if (readingEntries.length === 0) {
+      setUpdates([]);
+      setUpdatesStatus('No series currently marked as Reading.');
+      return;
+    }
+
+    setCheckingUpdates(true);
+    setUpdatesStatus('Checking for new chapters…');
+
+    try {
+      const prefs = await client
+        .getPreferences()
+        .catch(() => DEFAULT_READER_PREFERENCES);
+      const progressByKey = new Map<string, ReadingProgress>();
+      for (const item of progress) {
+        progressByKey.set(`${item.sourceId}:${item.seriesId}`, item);
+      }
+
+      const found: { entry: LibraryEntry; chapter: ChapterSummary }[] = [];
+
+      for (const entry of readingEntries) {
+        try {
+          const [chaptersResult, readList] = await Promise.all([
+            client.getChapters(entry.sourceId, entry.seriesId, {
+              lang: prefs.preferredLanguage,
+              order: 'desc',
+              limit: 5,
+            }),
+            client
+              .listReadChapters(entry.sourceId, entry.seriesId)
+              .catch(() => []),
+          ]);
+          const readIds = new Set(readList.map((item) => item.chapterId));
+          const saved = progressByKey.get(`${entry.sourceId}:${entry.seriesId}`);
+          const latestUnread = chaptersResult.chapters.find(
+            (ch) =>
+              ch.pageCount > 0 &&
+              !readIds.has(ch.id) &&
+              ch.id !== saved?.chapterId,
+          );
+          if (latestUnread) {
+            found.push({ entry, chapter: latestUnread });
+          }
+        } catch {
+          // Skip transient errors for individual series
+        }
+      }
+
+      setUpdates(found);
+      setUpdatesStatus(
+        found.length > 0
+          ? `Found ${found.length} series with new chapters.`
+          : 'All caught up — no new chapters.',
+      );
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }, [client, entries, progress]);
 
   const handleExportBackup = useCallback(() => {
     const payload = {
@@ -359,6 +427,14 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
                 <button
                   type="button"
                   className="btn"
+                  disabled={checkingUpdates}
+                  onClick={() => void handleCheckUpdates()}
+                >
+                  {checkingUpdates ? 'Checking…' : 'Check Updates'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
                   onClick={handleExportBackup}
                 >
                   Export Backup
@@ -374,6 +450,38 @@ export function LibraryPage({ client = apiClient }: LibraryPageProps) {
                   />
                 </label>
               </div>
+            )}
+
+            {updatesStatus && (
+              <p className="library-backup-status" role="status">
+                {updatesStatus}
+              </p>
+            )}
+
+            {updates.length > 0 && (
+              <section className="page-section" aria-labelledby="updates-heading">
+                <h3 id="updates-heading" className="section-title">
+                  New Updates
+                </h3>
+                <ul className="updates-list">
+                  {updates.map(({ entry, chapter }) => {
+                    const chLabel = chapter.chapterNumber
+                      ? `Ch. ${chapter.chapterNumber}`
+                      : 'Oneshot';
+                    return (
+                      <li key={`${entry.sourceId}:${entry.seriesId}:${chapter.id}`}>
+                        <Link
+                          to={`/read/${encodeURIComponent(entry.sourceId)}/${encodeURIComponent(entry.seriesId)}/${encodeURIComponent(chapter.id)}`}
+                          className="updates-item"
+                        >
+                          <span className="updates-item__title">{entry.title}</span>
+                          <span className="badge">{chLabel}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             )}
 
             {backupStatus && (
