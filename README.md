@@ -7,7 +7,7 @@ Koma is a lightweight, mobile-first, self-hosted web reader for manga and manhwa
 ## Features
 
 - **Adaptive Reading Modes:** Gapless vertical **Long Strip** for manhwa/manhua and **Single / Double-Page** (RTL & LTR) for manga.
-- **Power-Reader UX:** Hands-free **Auto-Scroll** with adjustable speed, **Night Dimmer** overlay (0–60%), **OLED Black / Sepia** reader canvases, next-page preloading, page scrubber, tap zones, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `Space`/`Shift+Space`, `j`/`k`, `Escape`), and auto-hiding reader chrome on scroll.
+- **Power-Reader UX:** Hands-free **Auto-Scroll** (smart pause on touch/wheel/`Escape` + speed slider), **Night Dimmer** (0–60%), **Warm Night Tint** (0–40%), **Keep Screen Awake** (Wake Lock API), **Fullscreen** toggle, **OLED Black / Sepia** reader canvases, next-page preloading, paged & long-strip scrubbers, tap zones, keyboard shortcuts (`ArrowLeft`/`ArrowRight`, `Space`/`Shift+Space`, `j`/`k`, `a`, `[`/`]`, `Escape`), and auto-hiding chrome on scroll.
 - **Mobile-First PWA:** Safe-area insets, 44px touch targets, bottom tab navigation, bottom-sheet modals, and installable Web App Manifest.
 - **Browse & Library:** **Grid / Compact / List** view switcher, live library search, sorting, status tabs, horizontal Continue Reading carousel, and **JSON Backup Export/Import**.
 - **Pluggable Sources:** Built-in **MangaDex** adapter plus optional **Suwayomi-Server** (Tachidesk) GraphQL adapter for multi-source reading.

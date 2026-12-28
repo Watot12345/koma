@@ -67,6 +67,26 @@ const READER_BG_OPTIONS: readonly {
 
 const AUTO_SCROLL_SPEED_KEY = 'koma-autoscroll-speed';
 const READER_DIMMER_KEY = 'koma-reader-dimmer';
+const READER_WARMTH_KEY = 'koma-reader-warmth';
+const WAKE_LOCK_KEY = 'koma-wake-lock';
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return raw === 'true';
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredBoolean(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readStoredNumber(
   key: string,
@@ -157,12 +177,23 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
   const [dimmerPercent, setDimmerPercent] = useState(() =>
     readStoredNumber(READER_DIMMER_KEY, 0, 0, 60),
   );
+  const [warmthPercent, setWarmthPercent] = useState(() =>
+    readStoredNumber(READER_WARMTH_KEY, 0, 0, 40),
+  );
+  const [keepAwake, setKeepAwake] = useState(() =>
+    readStoredBoolean(WAKE_LOCK_KEY, false),
+  );
+  const [isFullscreen, setIsFullscreen] = useState(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false,
+  );
+  const [longStripPanelIndex, setLongStripPanelIndex] = useState(0);
   const [pagesRetryToken, setPagesRetryToken] = useState(0);
   const [metaRetryToken, setMetaRetryToken] = useState(0);
 
   const markedReadRef = useRef(false);
   const restoredChapterRef = useRef<string | null>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
+  const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   // Load series metadata, chapters, preferences, read chapters, and saved progress
   useEffect(() => {
@@ -253,6 +284,8 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     markedReadRef.current = false;
     restoredChapterRef.current = null;
     setAutoScrollActive(false);
+    setLongStripPanelIndex(0);
+    panelRefs.current = [];
     setPages([]);
     setFailedPanels({});
     setRetryCounts({});
@@ -570,6 +603,125 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
     };
   }, [isLongStrip, isReaderReady, settingsOpen, chaptersOpen]);
 
+  // Screen Wake Lock (Keep screen awake while reading or auto-scrolling)
+  useEffect(() => {
+    if (!keepAwake && !autoScrollActive) {
+      return;
+    }
+    const nav = navigator as Navigator & {
+      wakeLock?: {
+        request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+      };
+    };
+    if (!nav.wakeLock || typeof nav.wakeLock.request !== 'function') {
+      return;
+    }
+
+    let cancelled = false;
+    let sentinel: { release: () => Promise<void> } | null = null;
+
+    const acquire = async () => {
+      try {
+        const lock = await nav.wakeLock!.request('screen');
+        if (cancelled) {
+          await lock.release().catch(() => {});
+          return;
+        }
+        sentinel = lock;
+      } catch {
+        // Ignore wake lock errors (unsupported / low battery / denied)
+      }
+    };
+
+    void acquire();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquire();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+      }
+    };
+  }, [keepAwake, autoScrollActive]);
+
+  // Sync fullscreen state with browser fullscreenchange event
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, []);
+
+  // Global reader shortcuts: a (auto-scroll in long-strip), [ (prev ch), ] (next ch)
+  useEffect(() => {
+    if (settingsOpen || chaptersOpen) return;
+
+    const handleGlobalShortcuts = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (isLongStrip && (event.key === 'a' || event.key === 'A')) {
+        event.preventDefault();
+        setAutoScrollActive((prev) => !prev);
+      } else if (event.key === '[' && prevChapter && sourceId && seriesId) {
+        event.preventDefault();
+        navigate(
+          `/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(prevChapter.id)}`,
+        );
+      } else if (event.key === ']' && nextChapter && sourceId && seriesId) {
+        event.preventDefault();
+        navigate(
+          `/read/${encodeURIComponent(sourceId)}/${encodeURIComponent(seriesId)}/${encodeURIComponent(nextChapter.id)}`,
+        );
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalShortcuts);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalShortcuts);
+    };
+  }, [
+    settingsOpen,
+    chaptersOpen,
+    isLongStrip,
+    prevChapter,
+    nextChapter,
+    sourceId,
+    seriesId,
+    navigate,
+  ]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    } else {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const canUseFullscreen =
+    typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+
   // Persist progress & auto-mark read in paged mode
   useEffect(() => {
     if (isLongStrip || !isReaderReady || !canPersist || pages.length === 0) {
@@ -749,6 +901,14 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         />
       )}
 
+      {warmthPercent > 0 && (
+        <div
+          className="reader-warmth"
+          style={{ opacity: warmthPercent / 100 }}
+          aria-hidden="true"
+        />
+      )}
+
       <header
         className={
           toolbarVisible
@@ -775,6 +935,15 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         </div>
 
         <div className="reader-toolbar__right">
+          {canUseFullscreen && (
+            <button
+              type="button"
+              className="btn btn-ghost reader-toolbar__fullscreen"
+              onClick={toggleFullscreen}
+            >
+              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            </button>
+          )}
           {pageCounterText && (
             <span className="reader-toolbar__counter tabular-nums">
               {pageCounterText}
@@ -785,6 +954,16 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
 
       <div
         className="reader-stage"
+        onWheel={() => {
+          if (autoScrollActive) {
+            setAutoScrollActive(false);
+          }
+        }}
+        onTouchStart={() => {
+          if (autoScrollActive) {
+            setAutoScrollActive(false);
+          }
+        }}
         onClick={(event) => {
           const target = event.target as HTMLElement;
           if (target.closest('button, a, dialog, nav')) {
@@ -836,6 +1015,9 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
               return (
                 <div
                   key={`${chapterId}-${page.index}`}
+                  ref={(el) => {
+                    panelRefs.current[index] = el;
+                  }}
                   className={
                     isDeferred
                       ? 'reader-panel reader-panel--deferred'
@@ -1017,14 +1199,17 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
         aria-label="Reader controls"
         inert={!toolbarVisible}
       >
-        {!isLongStrip && pages.length > 1 && (
+        {pages.length > 1 && (
           <div className="reader-bottom-bar__scrubber">
             <input
               type="range"
               className="reader-scrubber"
               min={1}
               max={pages.length}
-              value={Math.min(pages.length, currentPageIndex + 1)}
+              value={Math.min(
+                pages.length,
+                (isLongStrip ? longStripPanelIndex : currentPageIndex) + 1,
+              )}
               aria-label="Jump to page"
               onChange={(event) => {
                 const targetIndex = Number(event.target.value) - 1;
@@ -1032,10 +1217,18 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                   pages.length - 1,
                   Math.max(0, targetIndex),
                 );
-                const aligned = isDoublePage
-                  ? clamped - (clamped % pageStep)
-                  : clamped;
-                setCurrentPageIndex(aligned);
+                if (isLongStrip) {
+                  setLongStripPanelIndex(clamped);
+                  panelRefs.current[clamped]?.scrollIntoView({
+                    behavior: 'auto',
+                    block: 'start',
+                  });
+                } else {
+                  const aligned = isDoublePage
+                    ? clamped - (clamped % pageStep)
+                    : clamped;
+                  setCurrentPageIndex(aligned);
+                }
               }}
             />
           </div>
@@ -1270,6 +1463,50 @@ export function ReaderPage({ client = apiClient }: ReaderPageProps) {
                 {dimmerPercent}%
               </span>
             </div>
+          </div>
+
+          <div className="settings-group">
+            <label
+              htmlFor="reader-warm-tint"
+              className="settings-group__legend"
+            >
+              Warm Tint
+            </label>
+            <div className="reader-settings-range">
+              <input
+                id="reader-warm-tint"
+                type="range"
+                aria-label="Warm tint"
+                min={0}
+                max={40}
+                step={5}
+                value={warmthPercent}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setWarmthPercent(next);
+                  writeStoredNumber(READER_WARMTH_KEY, next);
+                }}
+              />
+              <span className="reader-settings-range__value tabular-nums">
+                {warmthPercent}%
+              </span>
+            </div>
+          </div>
+
+          <div className="settings-group">
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                aria-label="Keep screen awake"
+                checked={keepAwake}
+                onChange={(event) => {
+                  const next = event.target.checked;
+                  setKeepAwake(next);
+                  writeStoredBoolean(WAKE_LOCK_KEY, next);
+                }}
+              />
+              <span>Keep screen awake</span>
+            </label>
           </div>
 
           <fieldset className="settings-group">

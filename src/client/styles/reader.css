@@ -48,6 +48,20 @@
   pointer-events: none;
 }
 
+.reader-warmth {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  background-color: #ff9e2c;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.reader-toolbar__fullscreen {
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
 /* Fixed top reading progress bar */
 .reader-progress-bar {
   position: fixed;

@@ -187,6 +187,8 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = originalClose;
   localStorage.removeItem('koma-autoscroll-speed');
   localStorage.removeItem('koma-reader-dimmer');
+  localStorage.removeItem('koma-reader-warmth');
+  localStorage.removeItem('koma-wake-lock');
   vi.restoreAllMocks();
 });
 
@@ -1190,6 +1192,211 @@ describe('ReaderPage', () => {
       if (originalScrollY) {
         Object.defineProperty(window, 'scrollY', originalScrollY);
       }
+    }
+  });
+
+  it('pauses auto-scroll automatically when the user scrolls (wheel) or touches the reader stage', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+    await screen.findAllByRole('img');
+
+    const bottomBar = screen.getByRole('navigation', {
+      name: /reader controls/i,
+    });
+    const autoScrollBtn = within(bottomBar).getByRole('button', {
+      name: /auto-scroll/i,
+    });
+    const stage = container.querySelector('.reader-stage') as HTMLElement;
+
+    // Start -> pause on wheel
+    await user.click(autoScrollBtn);
+    expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.wheel(stage);
+    expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Start -> pause on touchstart
+    await user.click(autoScrollBtn);
+    expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.touchStart(stage);
+    expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('adjusts and persists Warm Night Filter (blue-light tint) overlay opacity from Reader Settings', async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+    await screen.findAllByRole('img');
+
+    expect(container.querySelector('.reader-warmth')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /^settings$/i }));
+    const settingsDialog = screen.getByRole('dialog', {
+      name: /reader settings/i,
+    });
+
+    const warmSlider = within(settingsDialog).getByRole('slider', {
+      name: /warm tint/i,
+    });
+    expect(warmSlider).toHaveAttribute('min', '0');
+    expect(warmSlider).toHaveAttribute('max', '40');
+    expect(warmSlider).toHaveAttribute('step', '5');
+
+    fireEvent.change(warmSlider, { target: { value: '25' } });
+
+    const warmOverlay = container.querySelector('.reader-warmth') as HTMLElement;
+    expect(warmOverlay).not.toBeNull();
+    expect(warmOverlay).toHaveStyle({ opacity: '0.25' });
+    expect(localStorage.getItem('koma-reader-warmth')).toBe('25');
+  });
+
+  it('requests and releases Screen Wake Lock when toggling Keep screen awake in Reader Settings', async () => {
+    const user = userEvent.setup();
+    const releaseMock = vi.fn().mockResolvedValue(undefined);
+    const requestMock = vi.fn().mockResolvedValue({
+      release: releaseMock,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const originalWakeLock = Object.getOwnPropertyDescriptor(
+      navigator,
+      'wakeLock',
+    );
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: requestMock },
+    });
+
+    try {
+      const client = createMockClient();
+      renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+      await screen.findAllByRole('img');
+
+      await user.click(screen.getByRole('button', { name: /^settings$/i }));
+      const settingsDialog = screen.getByRole('dialog', {
+        name: /reader settings/i,
+      });
+
+      const wakeCheckbox = within(settingsDialog).getByRole('checkbox', {
+        name: /keep screen awake/i,
+      });
+      await user.click(wakeCheckbox);
+
+      await waitFor(() => {
+        expect(requestMock).toHaveBeenCalledWith('screen');
+      });
+      expect(localStorage.getItem('koma-wake-lock')).toBe('true');
+
+      await user.click(wakeCheckbox);
+      await waitFor(() => {
+        expect(releaseMock).toHaveBeenCalled();
+      });
+      expect(localStorage.getItem('koma-wake-lock')).toBe('false');
+    } finally {
+      if (originalWakeLock) {
+        Object.defineProperty(navigator, 'wakeLock', originalWakeLock);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).wakeLock;
+      }
+    }
+  });
+
+  it('renders a Jump to page panel scrubber in long-strip mode that scrolls to the selected panel', async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
+
+    try {
+      const client = createMockClient();
+      const { container } = renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+      await screen.findAllByRole('img');
+
+      const bottomBar = screen.getByRole('navigation', {
+        name: /reader controls/i,
+      });
+      const scrubber = within(bottomBar).getByRole('slider', {
+        name: /jump to page/i,
+      });
+      expect(scrubber).toHaveAttribute('min', '1');
+      expect(scrubber).toHaveAttribute('max', '4');
+
+      fireEvent.change(scrubber, { target: { value: '3' } });
+
+      const panels = container.querySelectorAll('.reader-panel');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock.mock.instances[0]).toBe(panels[2]);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  it('supports keyboard shortcuts a (auto-scroll), ] (next chapter), and Fullscreen button', async () => {
+    const user = userEvent.setup();
+    const originalFullscreenEnabled = Object.getOwnPropertyDescriptor(
+      document,
+      'fullscreenEnabled',
+    );
+    const originalRequestFullscreen =
+      document.documentElement.requestFullscreen;
+    const requestFullscreenMock = vi.fn().mockResolvedValue(undefined);
+
+    Object.defineProperty(document, 'fullscreenEnabled', {
+      configurable: true,
+      value: true,
+    });
+    document.documentElement.requestFullscreen = requestFullscreenMock;
+
+    try {
+      const getChapterPages = vi
+        .fn()
+        .mockImplementation((_sourceId: string, chapterId: string) =>
+          Promise.resolve(chapterId === 'ch-2' ? ch2Pages : ch1Pages),
+        );
+      const client = createMockClient({ getChapterPages });
+      renderReader(client, '/read/mangadex/series-manhwa/ch-1');
+      await screen.findAllByRole('img');
+
+      const bottomBar = screen.getByRole('navigation', {
+        name: /reader controls/i,
+      });
+      const autoScrollBtn = within(bottomBar).getByRole('button', {
+        name: /auto-scroll/i,
+      });
+
+      // Toggle auto-scroll with 'a'
+      fireEvent.keyDown(window, { key: 'a' });
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.keyDown(window, { key: 'a' });
+      expect(autoScrollBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Fullscreen button triggers requestFullscreen
+      const fullscreenBtn = screen.getByRole('button', {
+        name: /fullscreen/i,
+      });
+      await user.click(fullscreenBtn);
+      expect(requestFullscreenMock).toHaveBeenCalledTimes(1);
+
+      // Navigate to next chapter with ']'
+      fireEvent.keyDown(window, { key: ']' });
+      await waitFor(() => {
+        const imgs = screen.getAllByRole('img');
+        expect(imgs).toHaveLength(2);
+        expect(imgs[0]).toHaveAttribute('src', ch2Pages.pages[0].imageUrl);
+      });
+    } finally {
+      if (originalFullscreenEnabled) {
+        Object.defineProperty(
+          document,
+          'fullscreenEnabled',
+          originalFullscreenEnabled,
+        );
+      } else {
+        delete (document as unknown as Record<string, unknown>)
+          .fullscreenEnabled;
+      }
+      document.documentElement.requestFullscreen = originalRequestFullscreen;
     }
   });
 });
